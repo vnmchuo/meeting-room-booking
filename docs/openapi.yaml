@@ -1,0 +1,305 @@
+openapi: 3.0.3
+info:
+  title: Meeting Room Booking API
+  version: 1.0.0
+  description: |
+    Send a bearer token from login. Use RFC 3339 instants with offsets and microsecond precision.
+    Windows are half-open and at most 24 hours. Errors use a single error string.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearer: []
+paths:
+  /login:
+    post:
+      summary: Sign in for one hour
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                password: {type: string, format: password, description: 1 to 72 bytes}
+      responses:
+        '200':
+          description: Signed JWT
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      token: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /me:
+    get:
+      summary: Inspect the current user
+      responses:
+        '200':
+          description: Identity from the signed token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: {type: integer, format: int64}
+                      email: {type: string, format: email}
+                      admin: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /rooms:
+    get:
+      summary: List active rooms
+      parameters:
+        - {$ref: '#/components/parameters/Capacity'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200': {$ref: '#/components/responses/Rooms'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create a room (admin)
+      requestBody: {$ref: '#/components/requestBodies/Room'}
+      responses:
+        '201': {$ref: '#/components/responses/Room'}
+        default: {$ref: '#/components/responses/Error'}
+  /rooms/available:
+    get:
+      summary: Find rooms free throughout a window
+      parameters:
+        - name: starts_at
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: ends_at
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - {$ref: '#/components/parameters/Capacity'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200': {$ref: '#/components/responses/Rooms'}
+        default: {$ref: '#/components/responses/Error'}
+  /rooms/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+    put:
+      summary: Replace an active room's details (admin)
+      requestBody: {$ref: '#/components/requestBodies/Room'}
+      responses:
+        '200': {$ref: '#/components/responses/Room'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Retire a room without outstanding reservations (admin)
+      responses:
+        '200':
+          description: Retired room ID
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: {type: integer, format: int64}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /bookings:
+    get:
+      summary: List past and upcoming bookings (all owners for admins)
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200': {$ref: '#/components/responses/Bookings'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Reserve one or more occurrences for the caller atomically
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/Details'}
+                - type: object
+                  properties:
+                    recurrence:
+                      type: object
+                      additionalProperties: false
+                      required: [frequency, count]
+                      properties:
+                        frequency: {type: string, enum: [daily, weekly]}
+                        count: {type: integer, minimum: 2, maximum: 52, description: Includes the first occurrence}
+      responses:
+        '201': {$ref: '#/components/responses/Bookings'}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /bookings/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+    put:
+      summary: Replace one future occurrence (owner or admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Details'}
+      responses:
+        '200': {$ref: '#/components/responses/Booking'}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Cancel one future occurrence (owner or admin)
+      responses:
+        '200': {$ref: '#/components/responses/Booking'}
+        default: {$ref: '#/components/responses/Error'}
+  /bookings/{id}/check-in:
+    post:
+      summary: Check in during the grace period (owner or admin)
+      parameters:
+        - {$ref: '#/components/parameters/ID'}
+      responses:
+        '200': {$ref: '#/components/responses/Booking'}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /notifications:
+    get:
+      summary: Read the caller's inbox newest first
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Inbox
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/Notification'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+    Capacity:
+      name: capacity
+      in: query
+      description: Minimum seats
+      schema: {type: integer, minimum: 1, maximum: 10000}
+  requestBodies:
+    Room:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Room'}
+  schemas:
+    Room:
+      type: object
+      required: [name, capacity]
+      additionalProperties: false
+      properties:
+        id: {type: integer, format: int64, readOnly: true}
+        name: {type: string, minLength: 1, maxLength: 100}
+        capacity: {type: integer, minimum: 1, maximum: 10000}
+        active: {type: boolean, readOnly: true}
+    Details:
+      type: object
+      required: [room_id, title, starts_at, ends_at]
+      properties:
+        room_id: {type: integer, format: int64, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 150}
+        starts_at: {type: string, format: date-time, description: Must be in the future for writes}
+        ends_at: {type: string, format: date-time}
+    Booking:
+      allOf:
+        - {$ref: '#/components/schemas/Details'}
+        - type: object
+          properties:
+            id: {type: integer, format: int64}
+            user_id: {type: integer, format: int64}
+            revision: {type: integer}
+            series_id: {type: string, format: uuid}
+            status: {type: string, enum: [confirmed, checked_in, cancelled, released]}
+    Notification:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        booking_id: {type: integer, format: int64}
+        revision: {type: integer}
+        starts_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        event: {type: string, enum: [created, updated, cancelled, checked_in, released, reminder]}
+  responses:
+    Error:
+      description: Invalid input (400), authentication (401), forbidden (403), missing (404), method (405), conflict (409) or unexpected failure (500)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+    Room:
+      description: Saved room
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: {$ref: '#/components/schemas/Room'}
+    Rooms:
+      description: Matching rooms
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: {$ref: '#/components/schemas/Room'}
+    Booking:
+      description: Updated occurrence
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: {$ref: '#/components/schemas/Booking'}
+    Bookings:
+      description: Booking occurrences
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: {$ref: '#/components/schemas/Booking'}

@@ -1,0 +1,116 @@
+# Meeting room booking API
+
+A Go REST service for finding rooms, reserving a single slot or a series, and reclaiming unattended bookings. One process serves HTTP and runs the reminder and release worker. PostgreSQL is the source of truth.
+
+## Start with Docker
+
+From the repository root, with Docker Compose v2 or later, a POSIX shell and OpenSSL, run
+
+```sh
+./dev.sh -d
+```
+
+On first use the script creates a private, ignored `.env` from [.env.example](.env.example) with random hex secrets. It runs `docker compose up --build -d`. PostgreSQL must pass its health check before the API runs the embedded Goose migrations and development seed. Check `docker compose logs api` for "API starting". Ports bind to localhost. Change `API_PORT` or `DB_PORT` in `.env` if 8080 or 5432 is taken.
+
+Alternatively copy `.env.example` to `.env`, set the three blank fields to independent random hex strings (use `openssl rand -hex 24` for each), then run `docker compose up --build`. Keep the database password URL-safe. Use `docker compose down` to stop. This preserves the named volume. Changing the password variables does not rotate existing accounts.
+
+The development users share the generated `SEED_PASSWORD`. Use `admin@example.com` for administration and `alex@example.com` or `sam@example.com` for regular access. The initial rooms are Atlas (4 seats) and Orion (10). The seed inserts missing users and adds rooms only to an empty rooms table. Set `SEED_DEV=false` to disable seeding. Disabling it leaves existing users intact. Keep these accounts and the Compose database superuser confined to development.
+
+## Run Go locally
+
+Use Go 1.27.4 and PostgreSQL 17 with permission to install `btree_gist`. The following uses the database container after the first Docker start and runs the API directly on port 8080.
+
+```sh
+docker compose stop api
+docker compose up -d --wait db
+set -a
+. ./.env
+set +a
+export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:$DB_PORT/meeting?sslmode=disable"
+go run ./cmd/api
+```
+
+For an existing database set `DATABASE_URL` to its connection string and export the other settings directly. The binary reads the environment. It needs a signing key of at least 32 bytes in `JWT_SECRET`. With development seeding enabled, `SEED_PASSWORD` must be 12–72 bytes. Worker settings take Go durations between 1s and 24h. The default check-in grace period is 10m, reminder lead is 15m, and poll interval is 30s. Choose an interval shorter than both windows. For a quick demo set `GRACE_PERIOD=30s`, `WORKER_INTERVAL=2s` and restart with `docker compose up -d`.
+
+## Try a booking
+
+Run in a second shell with curl and Python 3. This example uses the generated environment, chooses the first seeded room and starts two minutes from now. For repeat runs choose another time or cancel the earlier booking.
+
+```sh
+. ./.env
+base="http://127.0.0.1:$API_PORT"
+token=$(curl -fsS "$base/login" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"alex@example.com\",\"password\":\"$SEED_PASSWORD\"}" |
+  python3 -c 'import sys,json; print(json.load(sys.stdin)["data"]["token"])')
+auth="Authorization: Bearer $token"
+curl -fsS -H "$auth" "$base/rooms"
+body=$(python3 - <<'PY'
+import datetime as dt, json
+start = dt.datetime.now(dt.timezone.utc).replace(microsecond=0) + dt.timedelta(minutes=2)
+print(json.dumps(dict(room_id=1, title="Project review", starts_at=start.isoformat(),
+                      ends_at=(start + dt.timedelta(hours=1)).isoformat())))
+PY
+)
+curl -fsS -H "$auth" -H 'Content-Type: application/json' -d "$body" "$base/bookings"
+curl -fsS -H "$auth" "$base/bookings"
+curl -fsS -H "$auth" "$base/notifications"
+```
+
+Use the returned booking ID for `POST /bookings/{id}/check-in` once the meeting starts. Add `"recurrence":{"frequency":"weekly","count":4}` to a new request for four weekly occurrences including the first one.
+
+## API reference
+
+See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas. Send JSON bodies with `Content-Type: application/json`. Only login is public. Send the one-hour JWT as `Authorization: Bearer <token>`. Successful responses use `{"data":...}`, errors use `{"error":"..."}`. Expect 400 for bad input, 401 for authentication failures, 403 for insufficient permission, 404 for missing resources, 409 for overlap, duplicate name or lifecycle conflict, and 500 for internal failures.
+
+| Method and path | Purpose |
+|---|---|
+| POST /login | Exchange email and password for a token |
+| GET /me | Inspect the authenticated identity |
+| GET /rooms | List active rooms, optionally by minimum capacity |
+| GET /rooms/available | Search with required starts_at and ends_at and optional capacity |
+| POST /rooms | Create a room as admin |
+| PUT /rooms/{id} | Replace a room's name and capacity as admin |
+| DELETE /rooms/{id} | Retire an unoccupied room without future bookings as admin |
+| GET /bookings | Own history and upcoming bookings, all users for admins |
+| POST /bookings | Reserve for the caller, returning an array of occurrences |
+| PUT /bookings/{id} | Replace one future reservation as owner or admin |
+| DELETE /bookings/{id} | Cancel one future reservation as owner or admin |
+| POST /bookings/{id}/check-in | Confirm attendance as owner or admin |
+| GET /notifications | List the caller's in-app events and reminders |
+
+List endpoints support `limit` (default 50, max 100) and `offset` (default 0, max 1000000). Use RFC 3339 with an explicit offset, for example `2030-04-02T09:00:00Z`. URL-encode plus signs in query strings. See [design notes](docs/DESIGN.md) for time, recurrence and lifecycle rules.
+
+## Verify
+
+Run from the repository root with the development database running. The race detector needs a supported platform and C compiler. Without `TEST_DATABASE_URL`, the PostgreSQL suite skips explicitly. Use a disposable database with schema creation and extension privileges. Tests create and drop isolated schemas in the specified database.
+
+```sh
+. ./.env
+export TEST_DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:$DB_PORT/postgres?sslmode=disable"
+gofmt -l cmd internal
+go vet ./...
+go test -count=1 ./...
+go test -race -count=1 ./...
+```
+
+The HTTP tests use the real Chi router, bcrypt login, transactions and PostgreSQL constraints. They race 12 requests for a slot, check ownership, verify adjacent windows and atomic series rollback, and exercise the worker twice per simulated time to detect duplicate events.
+
+## Reliability idea
+
+A reminder can be delivered twice if a process restarts after writing it. Each notification has a unique booking, revision and event combination. This makes worker retries safe and allows a rescheduled booking to receive a fresh reminder. The booking mutation and its event commit together so a failed series never produces misleading confirmations.
+
+## Libraries and tools
+
+| Direct Go dependency | Use |
+|---|---|
+| github.com/go-chi/chi/v5 | HTTP routing |
+| github.com/jackc/pgx/v5 | PostgreSQL pool, transactions and database/sql adapter |
+| github.com/pressly/goose/v3 | Embedded versioned SQL migrations |
+| github.com/golang-jwt/jwt/v5 | HS256 JWT signing and validation |
+| golang.org/x/crypto/bcrypt | Password hashing and comparison |
+
+[go.mod](go.mod) pins versions and lists indirect runtime dependencies. These include pgpassfile and pgservicefile for PostgreSQL configuration, puddle for pooling, interpolate and multierr for migration support, and Go x/sync and x/text for concurrency and text handling. [go.sum](go.sum) records checksums. Tests use the Go standard library. Infrastructure uses Docker Compose and PostgreSQL with the bundled btree_gist extension.
+
+## AI assistance
+
+OpenAI Codex was used throughout to interpret the requirements, design the service, write Go and SQL, create Docker configuration and tests, run local checks, and draft the documentation and API specification. The concurrency, lifecycle and permission rules are explained in the design notes so they can be reviewed and changed independently.
