@@ -23,7 +23,7 @@ func fixture(t *testing.T) (postgres.Store, client) {
 	store, password := setup(t)
 	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 	public := client{router: httpapi.API{Service: svc}.Router()}
-	return store, public.login(t, "alex", password)
+	return store, public.login(t, "alex", password.user)
 }
 
 func bodyAt(start time.Time) string {

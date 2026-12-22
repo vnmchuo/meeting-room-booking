@@ -12,9 +12,24 @@ From the repository root, with Docker Compose v2 or later, a POSIX shell and Ope
 
 On first use the script creates a private, ignored `.env` from [.env.example](.env.example) with random hex secrets. It runs `docker compose up --build -d`. PostgreSQL must pass its health check before the API runs the embedded Goose migrations and development seed. Check `docker compose logs api` for "API starting". Ports bind to localhost. Change `API_PORT` or `DB_PORT` in `.env` if 8080 or 5432 is taken.
 
-Alternatively copy `.env.example` to `.env`, set the three blank fields to independent random hex strings (use `openssl rand -hex 24` for each), then run `docker compose up --build`. Keep the database password URL-safe. Use `docker compose down` to stop. This preserves the named volume. Changing the password variables does not rotate existing accounts.
+Alternatively copy `.env.example` to `.env`, set the four blank fields to independent random hex strings (use `openssl rand -hex 24` for each), then run `docker compose up --build`. Keep the database password URL-safe. Use `docker compose down` to stop. This preserves the named volume. Changing the database password variable does not rotate an initialized PostgreSQL account.
 
-The development users share the generated `SEED_PASSWORD`. Use `admin@example.com` for administration and `alex@example.com` or `sam@example.com` for regular access. The initial rooms are Atlas (4 seats) and Orion (10). The seed inserts missing users and adds rooms only to an empty rooms table. Set `SEED_DEV=false` to disable seeding. Disabling it leaves existing users intact. Keep these accounts and the Compose database superuser confined to development.
+Use `admin@example.com` with `SEED_ADMIN_PASSWORD` for administration. The regular users `alex@example.com` and `sam@example.com` share `SEED_PASSWORD`. The initial rooms are Atlas (4 seats) and Orion (10). The seed inserts missing users and adds rooms only to an empty rooms table. Set `SEED_DEV=false` to disable seeding. Disabling it leaves existing users intact. Keep these accounts and the Compose database superuser confined to development.
+
+### Upgrade an existing development environment
+
+Keep your existing volume, database password, signing key and original `SEED_PASSWORD`. The script leaves an existing `.env` intact. If it predates the separate admin password and seeding is enabled, run this once from the repository root.
+
+```sh
+chmod 600 .env
+if ! grep -q '^SEED_ADMIN_PASSWORD=' .env; then
+    admin=$(openssl rand -hex 24) && printf '\nSEED_ADMIN_PASSWORD=%s\n' "$admin" >> .env
+    unset admin
+fi
+./dev.sh -d
+```
+
+For an existing blank field, fill it with a fresh random value. On startup, the seed updates the admin password only if the existing admin still uses the original shared `SEED_PASSWORD`. A previously changed admin password stays in effect. Verify that the regular password no longer signs in as admin. Previously issued tokens remain valid until expiry. With `SEED_DEV=false` no account changes occur, including this upgrade.
 
 ## Run Go locally
 
@@ -30,7 +45,7 @@ export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:$DB_PORT/m
 go run ./cmd/api
 ```
 
-For an existing database set `DATABASE_URL` to its connection string and export the other settings directly. The binary reads the environment. It needs a signing key of at least 32 bytes in `JWT_SECRET`. With development seeding enabled, `SEED_PASSWORD` must be 12–72 bytes. Worker settings take Go durations between 1s and 24h. The default check-in grace period is 10m, reminder lead is 15m, and poll interval is 30s. Choose an interval shorter than both windows. For a quick demo set `GRACE_PERIOD=30s`, `WORKER_INTERVAL=2s` and restart with `docker compose up -d`.
+For an existing database set `DATABASE_URL` to its connection string and export the other settings directly. The binary reads the environment. It needs a signing key of at least 32 bytes in `JWT_SECRET`. With development seeding enabled, `SEED_PASSWORD` and `SEED_ADMIN_PASSWORD` must be distinct and each 12–72 bytes. Worker settings take Go durations between 1s and 24h. The default check-in grace period is 10m, reminder lead is 15m, and poll interval is 30s. Choose an interval shorter than both windows. For a quick demo set `GRACE_PERIOD=30s`, `WORKER_INTERVAL=2s` and restart with `docker compose up -d`.
 
 ## Try a booking
 

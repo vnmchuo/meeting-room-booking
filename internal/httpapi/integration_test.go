@@ -91,14 +91,16 @@ func TestIndependentDatabases(t *testing.T) {
 	}
 }
 
-func setup(t *testing.T) (postgres.Store, string) {
+type credentials struct{ user, admin string }
+
+func setup(t *testing.T) (postgres.Store, credentials) {
 	t.Helper()
 	store := testDatabase(t)
 	ctx := t.Context()
-	password := rand.Text()
+	password := credentials{rand.Text(), rand.Text()}
 	for range 2 {
 		must(t, store.Migrate(ctx))
-		must(t, store.Seed(ctx, password))
+		must(t, store.Seed(ctx, password.user, password.admin))
 	}
 	return store, password
 }
@@ -148,9 +150,9 @@ func TestAPI(t *testing.T) {
 	store, password := setup(t)
 	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 	public := client{router: httpapi.API{Service: svc}.Router()}
-	alex := public.login(t, "alex", password)
-	sam := public.login(t, "sam", password)
-	admin := public.login(t, "admin", password)
+	alex := public.login(t, "alex", password.user)
+	sam := public.login(t, "sam", password.user)
+	admin := public.login(t, "admin", password.admin)
 	ctx := t.Context()
 	start := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	payload := func(room int, at time.Time, extra string) string {
@@ -187,6 +189,9 @@ func TestAPI(t *testing.T) {
 	})
 	t.Run("access and input", func(t *testing.T) {
 		public.expect(t, 401, "GET", "/rooms", "")
+		for email, wrong := range map[string]string{"admin": password.user, "alex": password.admin} {
+			public.expect(t, 401, "POST", "/login", fmt.Sprintf(`{"email":"%s@example.com","password":%q}`, email, wrong))
+		}
 		public.expect(t, 401, "POST", "/login", `{"email":"alex@example.com","password":"incorrect"}`)
 		alex.expect(t, 403, "POST", "/rooms", "{}")
 		alex.expect(t, 403, "DELETE", "/rooms/1", "")
@@ -284,7 +289,7 @@ func TestAPI(t *testing.T) {
 		store, password := setup(t)
 		svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 		public := client{router: httpapi.API{Service: svc}.Router()}
-		alex := public.login(t, "alex", password)
+		alex := public.login(t, "alex", password.user)
 		alex.expect(t, 201, "POST", "/bookings", payload(2, start, ""))
 		alex.expect(t, 201, "POST", "/bookings", payload(1, start, ""))
 		// Simulate a started meeting without sleeping.
@@ -312,4 +317,31 @@ func TestAPI(t *testing.T) {
 		alex.expect(t, 409, "POST", "/bookings", payload(1, start, ""))
 		alex.expect(t, 201, "POST", "/bookings", payload(2, start, ""))
 	})
+}
+
+func TestLegacySeedUpgrade(t *testing.T) {
+	store, password := setup(t)
+	ctx := t.Context()
+	if err := store.Seed(ctx, password.user, password.user); err != domain.ErrInvalid {
+		t.Fatal("accepted shared seed password")
+	}
+	// Recreate the old shared credential while retaining a booking owned by the admin.
+	_, err := store.DB.Exec(ctx, `
+		UPDATE users SET password_hash=(SELECT password_hash FROM users WHERE email='alex@example.com') WHERE admin;
+		INSERT INTO bookings(user_id,room_id,title,starts_at,ends_at)
+		SELECT id,1,'existing',now(),now()+interval '1 hour' FROM users WHERE admin`)
+	must(t, err)
+	must(t, store.Seed(ctx, password.user, password.admin))
+	must(t, store.Seed(ctx, password.user, rand.Text()))
+	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text())}
+	if _, err := svc.Login(ctx, "admin@example.com", password.user); err != domain.ErrUnauthorized {
+		t.Fatalf("legacy password still works: %v", err)
+	}
+	_, err = svc.Login(ctx, "admin@example.com", password.admin)
+	must(t, err)
+	var count int
+	must(t, store.DB.QueryRow(ctx, "SELECT count(*) FROM bookings b JOIN users u ON b.user_id=u.id WHERE u.admin AND b.title='existing'").Scan(&count))
+	if count != 1 {
+		t.Fatal("lost admin booking during seed upgrade")
+	}
 }

@@ -43,17 +43,39 @@ func (s Store) Migrate(ctx context.Context) error {
 	return err
 }
 
-func (s Store) Seed(ctx context.Context, password string) error {
-	if len(password) < 12 || len(password) > 72 {
+func (s Store) Seed(ctx context.Context, password, adminPassword string) error {
+	if len(password) < 12 || len(password) > 72 || len(adminPassword) < 12 || len(adminPassword) > 72 || adminPassword == password {
 		return domain.ErrInvalid
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		for _, email := range []string{"admin@example.com", "alex@example.com", "sam@example.com"} {
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		// Upgrade only the legacy shared password. Never overwrite a separately
+		// managed credential or change an existing user's privileges.
+		const adminEmail = "admin@example.com"
+		for _, email := range []string{adminEmail, "alex@example.com", "sam@example.com"} {
+			var existing string
+			var admin bool
+			err := tx.QueryRow(ctx, "SELECT password_hash,admin FROM users WHERE email=$1 FOR UPDATE", email).Scan(&existing, &admin)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			upgrade := err == nil
+			if upgrade && (email != adminEmail || !admin || bcrypt.CompareHashAndPassword([]byte(existing), []byte(password)) != nil) {
+				continue
+			}
+			credential := password
+			if email == adminEmail {
+				credential = adminPassword
+			}
+			hash, err := bcrypt.GenerateFromPassword([]byte(credential), bcrypt.DefaultCost)
 			if err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, "INSERT INTO users(email,password_hash,admin) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", email, string(hash), email == "admin@example.com"); err != nil {
+			if upgrade {
+				_, err = tx.Exec(ctx, "UPDATE users SET password_hash=$1 WHERE email=$2", string(hash), email)
+			} else {
+				_, err = tx.Exec(ctx, "INSERT INTO users(email,password_hash,admin) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", email, string(hash), email == adminEmail)
+			}
+			if err != nil {
 				return err
 			}
 		}

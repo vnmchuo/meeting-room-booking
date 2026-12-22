@@ -52,8 +52,8 @@ func run() error {
 		return errors.New("database connection or migration failed")
 	}
 	if seed {
-		if err := store.Seed(ctx, os.Getenv("SEED_PASSWORD")); err != nil {
-			return errors.New("development seed failed, check SEED_PASSWORD (12-72 bytes)")
+		if err := store.Seed(ctx, os.Getenv("SEED_PASSWORD"), os.Getenv("SEED_ADMIN_PASSWORD")); err != nil {
+			return errors.New("development seed failed, set distinct SEED_PASSWORD and SEED_ADMIN_PASSWORD (12-72 bytes each) and check database access")
 		}
 	}
 	grace, err := duration("GRACE_PERIOD", 10*time.Minute)
