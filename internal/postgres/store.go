@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"io/fs"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,11 +23,17 @@ type Store struct{ DB *pgxpool.Pool }
 func (s Store) Migrate(ctx context.Context) error {
 	db := stdlib.OpenDBFromPool(s.DB)
 	defer db.Close()
-	goose.SetBaseFS(migrations)
-	if err := goose.SetDialect("postgres"); err != nil {
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
 		return err
 	}
-	return goose.UpContext(ctx, db, "migrations")
+	// A provider keeps migration configuration local to this database.
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, files)
+	if err != nil {
+		return err
+	}
+	_, err = provider.Up(ctx)
+	return err
 }
 
 func (s Store) Seed(ctx context.Context, password string) error {

@@ -83,7 +83,7 @@ List endpoints support `limit` (default 50, max 100) and `offset` (default 0, ma
 
 ## Verify
 
-Run from the repository root with the development database running. The race detector needs a supported platform and C compiler. Without `TEST_DATABASE_URL`, the PostgreSQL suite skips explicitly. Use a disposable database with schema creation and extension privileges. Tests create and drop isolated schemas in the specified database.
+Run from the repository root with the development database running. The race detector needs a supported platform and C compiler. Without `TEST_DATABASE_URL`, the PostgreSQL suite skips explicitly. Point the URL at a maintenance database on a disposable PostgreSQL server. The role needs CREATEDB and permission to install btree_gist. Each fixture creates its own randomly named database from template0 and drops only that database after closing its pool. This isolates the extension and its dependent constraints across simultaneous runs.
 
 ```sh
 . ./.env

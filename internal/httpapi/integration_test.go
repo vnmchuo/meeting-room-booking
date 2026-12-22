@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vnmchuo/meeting-room-booking/internal/app"
@@ -29,7 +31,7 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func setup(t *testing.T) (postgres.Store, string) {
+func testDatabase(t *testing.T) postgres.Store {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -39,21 +41,59 @@ func setup(t *testing.T) (postgres.Store, string) {
 	admin, err := pgxpool.New(ctx, dsn)
 	must(t, err)
 	t.Cleanup(admin.Close)
-	schema := fmt.Sprintf("test_%d", time.Now().UnixNano())
-	_, err = admin.Exec(ctx, "CREATE SCHEMA "+schema)
+	// Extensions belong to the whole database. Never share one with another test run.
+	name := "booking_test_" + strings.ToLower(rand.Text())
+	_, err = admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE template0")
 	must(t, err)
 	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(cleanup, "DROP DATABASE "+name); err != nil {
 			t.Error(err)
 		}
 	})
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.ConnConfig.Database = name
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	must(t, err)
 	t.Cleanup(pool.Close)
-	store := postgres.Store{DB: pool}
+	return postgres.Store{DB: pool}
+}
+
+func TestIndependentDatabases(t *testing.T) {
+	survivor := testDatabase(t)
+	t.Run("concurrent migrations", func(t *testing.T) {
+		other := testDatabase(t)
+		ctx := t.Context()
+		results := make(chan error, 2)
+		for _, store := range []postgres.Store{survivor, other} {
+			go func() { results <- store.Migrate(ctx) }()
+		}
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	// The child database has been dropped. Verify enforcement, not just catalog entries.
+	ctx := t.Context()
+	_, err := survivor.DB.Exec(ctx, "INSERT INTO users(email,password_hash) VALUES ('test@example.com','unused'); INSERT INTO rooms(name,capacity) VALUES ('test',1)")
+	must(t, err)
+	const insert = "INSERT INTO bookings(room_id,user_id,title,starts_at,ends_at) VALUES (1,1,'test',now(),now()+interval '1 hour')"
+	_, err = survivor.DB.Exec(ctx, insert)
+	must(t, err)
+	_, err = survivor.DB.Exec(ctx, insert)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23P01" || pgErr.ConstraintName != "room_overlap" {
+		t.Fatalf("missing overlap protection after cleanup: %v", err)
+	}
+}
+
+func setup(t *testing.T) (postgres.Store, string) {
+	t.Helper()
+	store := testDatabase(t)
+	ctx := t.Context()
 	password := rand.Text()
 	for range 2 {
 		must(t, store.Migrate(ctx))
