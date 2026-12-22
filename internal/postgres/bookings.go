@@ -19,18 +19,29 @@ func lockRoom(ctx context.Context, tx pgx.Tx, id int64) error {
 	return translate(tx.QueryRow(ctx, "SELECT active FROM rooms WHERE id=$1 AND active FOR SHARE", id).Scan(&active))
 }
 
-func (s Store) Create(ctx context.Context, owner int64, d domain.Details) ([]domain.Booking, error) {
+func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) ([]domain.Booking, error) {
 	var result []domain.Booking
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		if err := lockRoom(ctx, tx, d.RoomID); err != nil {
+		if err := lockRoom(ctx, tx, items[0].RoomID); err != nil {
 			return err
 		}
-		b, err := scanBooking(tx.QueryRow(ctx, `INSERT INTO bookings(user_id,room_id,title,starts_at,ends_at)
- VALUES($1,$2,$3,$4,$5) RETURNING `+columns, owner, d.RoomID, d.Title, d.Start, d.End))
-		if err != nil {
-			return err
+		var series *string
+		if len(items) > 1 {
+			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&series); err != nil {
+				return err
+			}
 		}
-		result = append(result, b)
+		for _, d := range items {
+			b, err := scanBooking(tx.QueryRow(ctx, `INSERT INTO bookings(user_id,room_id,title,starts_at,ends_at,series_id)
+ VALUES($1,$2,$3,$4,$5,$6) RETURNING `+columns, owner, d.RoomID, d.Title, d.Start, d.End, series))
+			if err != nil {
+				return err
+			}
+			if err := notify(ctx, tx, b, "created"); err != nil {
+				return err
+			}
+			result = append(result, b)
+		}
 		return nil
 	})
 	return result, translate(err)
@@ -54,7 +65,14 @@ func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking)
 		}
 		result, err = scanBooking(tx.QueryRow(ctx, `UPDATE bookings SET room_id=$2,title=$3,starts_at=$4,ends_at=$5,status=$6,
  revision=revision+1 WHERE id=$1 RETURNING `+columns, id, b.RoomID, b.Title, b.Start, b.End, b.Status))
-		return err
+		if err != nil {
+			return err
+		}
+		event := result.Status
+		if event == "confirmed" {
+			event = "updated"
+		}
+		return notify(ctx, tx, result, event)
 	})
 	return result, translate(err)
 }

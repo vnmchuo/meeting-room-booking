@@ -68,3 +68,64 @@ func (b Booking) CanEdit(actor User, now time.Time) error {
 }
 
 type Page struct{ Limit, Offset int }
+
+type CreateRequest struct {
+	Details
+	Recurrence *Recurrence `json:"recurrence,omitempty"`
+}
+type Recurrence struct {
+	Frequency string `json:"frequency"`
+	Count     int    `json:"count"`
+}
+
+func (r CreateRequest) Occurrences(now time.Time) ([]Details, error) {
+	if err := r.Details.Validate(now); err != nil {
+		return nil, err
+	}
+	if r.Recurrence == nil {
+		return []Details{r.Details}, nil
+	}
+	rule := r.Recurrence
+	if rule.Count < 2 || rule.Count > 52 {
+		return nil, ErrInvalid
+	}
+	step := 24 * time.Hour
+	switch rule.Frequency {
+	case "weekly":
+		step *= 7
+	case "daily":
+	default:
+		return nil, ErrInvalid
+	}
+	items := make([]Details, rule.Count)
+	for i := range items {
+		d := r.Details
+		d.Start = d.Start.Add(time.Duration(i) * step)
+		d.End = d.End.Add(time.Duration(i) * step)
+		if !d.Valid() {
+			return nil, ErrInvalid
+		}
+		items[i] = d
+	}
+	return items, nil
+}
+
+func (b *Booking) CheckIn(u User, now time.Time, grace time.Duration) error {
+	if b.UserID != u.ID && !u.Admin {
+		return ErrForbidden
+	}
+	if b.Status != "confirmed" || now.Before(b.Start) || !now.Before(b.End) || !now.Before(b.Start.Add(grace)) {
+		return ErrConflict
+	}
+	b.Status = "checked_in"
+	return nil
+}
+
+type Notification struct {
+	ID        int64     `json:"id"`
+	BookingID int64     `json:"booking_id"`
+	Event     string    `json:"event"`
+	Revision  int       `json:"revision"`
+	StartsAt  time.Time `json:"starts_at"`
+	CreatedAt time.Time `json:"created_at"`
+}

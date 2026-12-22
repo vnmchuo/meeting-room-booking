@@ -6,11 +6,12 @@ import (
 	"time"
 )
 
-func (s Service) Create(ctx context.Context, u domain.User, d domain.Details) ([]domain.Booking, error) {
-	if err := d.Validate(time.Now()); err != nil {
+func (s Service) Create(ctx context.Context, u domain.User, req domain.CreateRequest) ([]domain.Booking, error) {
+	items, err := req.Occurrences(time.Now())
+	if err != nil {
 		return nil, err
 	}
-	return s.Store.Create(ctx, u.ID, d)
+	return s.Store.Create(ctx, u.ID, items)
 }
 func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.Details) (domain.Booking, error) {
 	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
@@ -27,5 +28,11 @@ func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.De
 		}
 		b.Details = *d
 		return nil
+	})
+}
+
+func (s Service) CheckIn(ctx context.Context, u domain.User, id int64) (domain.Booking, error) {
+	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
+		return b.CheckIn(u, time.Now(), s.Grace)
 	})
 }

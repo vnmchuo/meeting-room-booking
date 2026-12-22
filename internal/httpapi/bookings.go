@@ -15,6 +15,8 @@ func (a API) routes(r chi.Router) {
 	r.Post("/rooms", a.auth(true, a.saveRoom))
 	r.Put("/rooms/{id}", a.auth(true, a.saveRoom))
 	r.Delete("/rooms/{id}", a.auth(true, a.retire))
+	r.Get("/notifications", a.auth(false, a.notifications))
+	r.Post("/bookings/{id}/check-in", a.auth(false, a.checkIn))
 	r.Get("/bookings", a.auth(false, a.history))
 	r.Post("/bookings", a.auth(false, a.create))
 	r.Put("/bookings/{id}", a.auth(false, a.edit))
@@ -131,7 +133,7 @@ func (a API) history(w http.ResponseWriter, r *http.Request, u domain.User) erro
 	return ok(w, bookings)
 }
 func (a API) create(w http.ResponseWriter, r *http.Request, u domain.User) error {
-	var in domain.Details
+	var in domain.CreateRequest
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
@@ -159,4 +161,27 @@ func (a API) edit(w http.ResponseWriter, r *http.Request, u domain.User) error {
 		return err
 	}
 	return ok(w, b)
+}
+
+func (a API) checkIn(w http.ResponseWriter, r *http.Request, u domain.User) error {
+	id, err := resourceID(r)
+	if err != nil {
+		return err
+	}
+	b, err := a.Service.CheckIn(r.Context(), u, id)
+	if err != nil {
+		return err
+	}
+	return ok(w, b)
+}
+func (a API) notifications(w http.ResponseWriter, r *http.Request, u domain.User) error {
+	p, err := page(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.Service.Store.Inbox(r.Context(), u.ID, p)
+	if err != nil {
+		return err
+	}
+	return ok(w, items)
 }

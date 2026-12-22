@@ -50,7 +50,22 @@ func run() error {
 			return errors.New("development seed failed, check SEED_PASSWORD (12-72 bytes)")
 		}
 	}
-	service := app.Service{Store: store, Key: []byte(key)}
+	grace, err := duration("GRACE_PERIOD", 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	interval, err := duration("WORKER_INTERVAL", 30*time.Second)
+	if err != nil {
+		return err
+	}
+	lead, err := duration("REMINDER_LEAD", 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	service := app.Service{Store: store, Key: []byte(key), Grace: grace}
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	defer cancelWorker()
+	go service.RunWorker(workerCtx, interval, lead)
 	api := httpapi.API{Service: service}
 	srv := http.Server{Addr: ":8080", Handler: api.Router(), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
@@ -64,4 +79,16 @@ func run() error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	}
+}
+
+func duration(name string, fallback time.Duration) (time.Duration, error) {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < time.Second || d > 24*time.Hour {
+		return 0, errors.New(name + " must be between 1s and 24h")
+	}
+	return d, nil
 }

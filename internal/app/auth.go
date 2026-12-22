@@ -14,6 +14,7 @@ import (
 
 type Service struct {
 	Store postgres.Store
+	Grace time.Duration
 	Key   []byte
 }
 
