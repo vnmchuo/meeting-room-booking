@@ -16,5 +16,8 @@ compose() {
 trap 'compose down -v' EXIT
 compose up --build -d
 origin="http://$(compose port frontend 80)"
-unset POSTGRES_PASSWORD JWT_SECRET
-node frontend/test/smoke.mjs "$origin"
+# Compose needs both variables again when the EXIT trap loads the project.
+(
+    unset POSTGRES_PASSWORD JWT_SECRET
+    node frontend/test/smoke.mjs "$origin"
+)
