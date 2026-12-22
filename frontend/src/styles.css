@@ -10,7 +10,6 @@
 }
 * { box-sizing: border-box }
 body, h1, h2, h3, p { margin: 0 }
-body { min-width: 320px }
 h1, h2, h3, p, small, strong, [role=alert] { overflow-wrap: anywhere }
 h1 { font-size: clamp(1.65rem, 3vw, 2.15rem); letter-spacing: -.045em; line-height: 1.2 }
 h2 { font-size: 1.25rem; letter-spacing: -.03em }
