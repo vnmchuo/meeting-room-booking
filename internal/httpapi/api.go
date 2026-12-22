@@ -1,0 +1,94 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/vnmchuo/meeting-room-booking/internal/app"
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
+)
+
+type API struct{ Service app.Service }
+type endpoint func(http.ResponseWriter, *http.Request, domain.User) error
+
+func (a API) Router() http.Handler {
+	r := chi.NewRouter()
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, domain.ErrNotFound) })
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { write(w, 405, "error", "method not allowed") })
+	r.Post("/login", a.login)
+	r.Get("/me", a.auth(false, func(w http.ResponseWriter, r *http.Request, u domain.User) error { return ok(w, u) }))
+	return r
+}
+
+func (a API) auth(admin bool, next endpoint) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		u, err := a.Service.Verify(raw)
+		if !found || err != nil {
+			fail(w, domain.ErrUnauthorized)
+			return
+		}
+		if admin && !u.Admin {
+			fail(w, domain.ErrForbidden)
+			return
+		}
+		if err := next(w, r, u); err != nil {
+			fail(w, err)
+		}
+	}
+}
+
+func (a API) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		fail(w, err)
+		return
+	}
+	token, err := a.Service.Login(r.Context(), in.Email, in.Password)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, "data", map[string]string{"token": token})
+}
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || typ != "application/json" {
+		return domain.ErrInvalid
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d.DisallowUnknownFields()
+	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+		return domain.ErrInvalid
+	}
+	return nil
+}
+func ok(w http.ResponseWriter, v any) error { write(w, 200, "data", v); return nil }
+func write(w http.ResponseWriter, status int, key string, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(map[string]any{key: v}); err != nil {
+		slog.Warn("response write failed")
+	}
+}
+func fail(w http.ResponseWriter, err error) {
+	for target, status := range map[error]int{domain.ErrInvalid: 400, domain.ErrUnauthorized: 401, domain.ErrForbidden: 403, domain.ErrNotFound: 404, domain.ErrConflict: 409} {
+		if errors.Is(err, target) {
+			write(w, status, "error", target.Error())
+			return
+		}
+	}
+	slog.Error("request failed", "type", fmt.Sprintf("%T", err))
+	write(w, 500, "error", "internal error")
+}

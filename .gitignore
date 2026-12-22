@@ -1,0 +1,4 @@
+.assessment/
+.env
+coverage.out
+/bin/
