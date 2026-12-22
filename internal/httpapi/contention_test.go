@@ -110,3 +110,26 @@ func TestBookingDeadlines(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockedMutationTimeout(t *testing.T) {
+	store, alex := fixture(t)
+	// Block the second write so a timeout must undo the first one.
+	tx := holdLock(t, store, "LOCK TABLE notifications IN ACCESS EXCLUSIVE MODE")
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- alex.request("POST", "/bookings", bodyAt(time.Now().Add(time.Hour))) }()
+	waitForBlock(t, tx)
+	select {
+	case w := <-done:
+		if w.Code != 504 || w.Body.String() != "{\"error\":\"request timed out\"}\n" {
+			t.Fatalf("unexpected response %d: %s", w.Code, w.Body)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("request outlived database lock deadline")
+	}
+	must(t, tx.Commit(t.Context()))
+	for _, path := range []string{"/bookings", "/notifications"} {
+		if got := string(alex.expect(t, 200, "GET", path, "")); got != "[]" {
+			t.Fatalf("timeout left rows in %s: %s", path, got)
+		}
+	}
+}

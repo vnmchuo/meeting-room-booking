@@ -289,7 +289,7 @@ components:
         event: {type: string, enum: [created, updated, cancelled, checked_in, released, reminder]}
   responses:
     Error:
-      description: Invalid input (400), authentication (401), forbidden (403), missing (404), method (405), conflict (409) or unexpected failure (500)
+      description: Invalid input (400), authentication (401), forbidden (403), missing (404), method (405), conflict (409) unexpected failure (500) or timeout (504)
       content:
         application/json:
           schema:

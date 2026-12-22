@@ -38,7 +38,11 @@ func run() error {
 	if err != nil && os.Getenv("SEED_DEV") != "" {
 		return errors.New("invalid SEED_DEV")
 	}
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return errors.New("invalid database configuration")
+	}
+	pool, err := postgres.NewPool(ctx, cfg)
 	if err != nil {
 		return errors.New("invalid database configuration")
 	}

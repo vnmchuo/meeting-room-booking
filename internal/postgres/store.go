@@ -20,6 +20,13 @@ var migrations embed.FS
 
 type Store struct{ DB *pgxpool.Pool }
 
+// NewPool leaves time to roll back and send an error before the HTTP deadline.
+func NewPool(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "4s"
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "8s"
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
 func (s Store) Migrate(ctx context.Context) error {
 	db := stdlib.OpenDBFromPool(s.DB)
 	defer db.Close()

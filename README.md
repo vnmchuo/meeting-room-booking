@@ -60,7 +60,7 @@ Use the returned booking ID for `POST /bookings/{id}/check-in` once the meeting 
 
 ## API reference
 
-See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas. Send JSON bodies with `Content-Type: application/json`. Only login is public. Send the one-hour JWT as `Authorization: Bearer <token>`. Successful responses use `{"data":...}`, errors use `{"error":"..."}`. Expect 400 for bad input, 401 for authentication failures, 403 for insufficient permission, 404 for missing resources, 409 for overlap, duplicate name or lifecycle conflict, and 500 for internal failures.
+See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas. Send JSON bodies with `Content-Type: application/json`. Only login is public. Send the one-hour JWT as `Authorization: Bearer <token>`. Successful responses use `{"data":...}`, errors use `{"error":"..."}`. Expect 400 for bad input, 401 for authentication failures, 403 for insufficient permission, 404 for missing resources, 409 for overlap, duplicate name or lifecycle conflict, 500 for internal failures and 504 for request or database timeouts. After a timeout or disconnect, check booking history before retrying. A commit may have succeeded even if the response was lost.
 
 | Method and path | Purpose |
 |---|---|

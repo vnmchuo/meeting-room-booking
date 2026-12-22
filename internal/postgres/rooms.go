@@ -53,7 +53,13 @@ func (s Store) SaveRoom(ctx context.Context, id int64, in domain.RoomInput) (dom
 		query = "UPDATE rooms SET name=$1,capacity=$2 WHERE id=$3 AND active"
 		args = append(args, id)
 	}
-	err := s.DB.QueryRow(ctx, query+" RETURNING id,active", args...).Scan(&room.ID, &room.Active)
+	// Keep the statement uncommitted until the caller's deadline is checked.
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, query+" RETURNING id,active", args...).Scan(&room.ID, &room.Active); err != nil {
+			return err
+		}
+		return ctx.Err()
+	})
 	return room, translate(err)
 }
 
@@ -71,7 +77,9 @@ func (s Store) Retire(ctx context.Context, id int64) error {
 		if busy {
 			return domain.ErrConflict
 		}
-		_, err = tx.Exec(ctx, "UPDATE rooms SET active=false WHERE id=$1", id)
-		return err
+		if _, err = tx.Exec(ctx, "UPDATE rooms SET active=false WHERE id=$1", id); err != nil {
+			return translate(err)
+		}
+		return ctx.Err()
 	})
 }

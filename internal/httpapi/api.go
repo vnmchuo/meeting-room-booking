@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -21,7 +23,14 @@ type endpoint func(http.ResponseWriter, *http.Request, domain.User) error
 
 func (a API) Router() http.Handler {
 	r := chi.NewRouter()
-	r.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, domain.ErrNotFound) })
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	})
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, r, domain.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { write(w, 405, "error", "method not allowed") })
 	r.Post("/login", a.login)
 	r.Get("/me", a.auth(false, func(w http.ResponseWriter, r *http.Request, u domain.User) error { return ok(w, u) }))
@@ -34,15 +43,15 @@ func (a API) auth(admin bool, next endpoint) http.HandlerFunc {
 		raw, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		u, err := a.Service.Verify(raw)
 		if !found || err != nil {
-			fail(w, domain.ErrUnauthorized)
+			fail(w, r, domain.ErrUnauthorized)
 			return
 		}
 		if admin && !u.Admin {
-			fail(w, domain.ErrForbidden)
+			fail(w, r, domain.ErrForbidden)
 			return
 		}
 		if err := next(w, r, u); err != nil {
-			fail(w, err)
+			fail(w, r, err)
 		}
 	}
 }
@@ -53,12 +62,12 @@ func (a API) login(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decode(w, r, &in); err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	token, err := a.Service.Login(r.Context(), in.Email, in.Password)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	write(w, 200, "data", map[string]string{"token": token})
@@ -87,13 +96,25 @@ func write(w http.ResponseWriter, status int, key string, v any) {
 	}
 }
 
-func fail(w http.ResponseWriter, err error) {
+func fail(w http.ResponseWriter, r *http.Request, err error) {
 	for target, status := range map[error]int{domain.ErrInvalid: 400, domain.ErrUnauthorized: 401, domain.ErrForbidden: 403, domain.ErrNotFound: 404, domain.ErrConflict: 409} {
 		if errors.Is(err, target) {
 			write(w, status, "error", target.Error())
 			return
 		}
 	}
-	slog.Error("request failed", "type", fmt.Sprintf("%T", err))
+	var dbErr interface{ SQLState() string }
+	var state string
+	if errors.As(err, &dbErr) {
+		state = dbErr.SQLState()
+	}
+	log := slog.With("method", r.Method, "route", chi.RouteContext(r.Context()).RoutePattern(),
+		"type", fmt.Sprintf("%T", err), "sqlstate", state)
+	if state == "55P03" || state == "57014" || errors.Is(err, context.DeadlineExceeded) || errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		log.Warn("request timed out")
+		write(w, http.StatusGatewayTimeout, "error", "request timed out")
+		return
+	}
+	log.Error("request failed")
 	write(w, 500, "error", "internal error")
 }

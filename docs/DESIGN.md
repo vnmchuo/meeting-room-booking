@@ -14,6 +14,10 @@ Availability is advisory. Two callers can both see a free room. The [migration](
 
 Creation takes a shared lock on the active room. Retirement holds an exclusive row lock and then checks outstanding reservations in a fresh READ COMMITTED snapshot. Either the reservation commits first and retirement fails, or retirement wins and creation sees no active room. Editing locks the booking before testing ownership and status, then locks the destination room. Concurrent valid edits serialize and the last one wins. Each mutation increments the revision. The server writes its notification in the same transaction.
 
+The API gives each request 12 seconds within the 20-second HTTP write timeout. PostgreSQL limits lock waits to 4 seconds and each statement to 8 seconds. Each worker pass also has a 12-second context. A timeout aborts pending work. PostgreSQL rolls back the transaction on failure or connection closure. If the commit has already reached PostgreSQL, losing its acknowledgment or the HTTP response can leave the caller unsure of the outcome. Check history before retrying. Idempotency keys would make retries safer.
+
+Booking validation uses the live application clock. After the booking and its events are written, the transaction checks the earliest series start or replays the transition on the original locked row before commit. This covers waits on room locks, exclusion checks and event writes. The check cannot guarantee the time of commit acknowledgment.
+
 ## Time and lifecycle
 
 - Clients specify instants with RFC 3339 offsets and should use at most microsecond precision. PostgreSQL stores timestamptz. New and replacement bookings must start in the future and last at most 24 hours. Search can inspect past windows. The same user can book different rooms simultaneously.

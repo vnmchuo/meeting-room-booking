@@ -55,7 +55,7 @@ func testDatabase(t *testing.T) postgres.Store {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
 	cfg.ConnConfig.Database = name
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := postgres.NewPool(ctx, cfg)
 	must(t, err)
 	t.Cleanup(pool.Close)
 	return postgres.Store{DB: pool}
