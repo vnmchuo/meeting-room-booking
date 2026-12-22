@@ -31,6 +31,37 @@ fi
 
 For an existing blank field, fill it with a fresh random value. On startup, the seed updates the admin password only if the existing admin still uses the original shared `SEED_PASSWORD`. A previously changed admin password stays in effect. Verify that the regular password no longer signs in as admin. Previously issued tokens remain valid until expiry. With `SEED_DEV=false` no account changes occur, including this upgrade.
 
+## Optional frontend
+
+Roomline is a React and TypeScript dashboard in [frontend](frontend). The original `./dev.sh -d` and `docker compose up --build` workflows still start just PostgreSQL and the API. After the first run has generated the private root `.env`, start the complete stack from the repository root with
+
+```sh
+docker compose -f compose.yaml -f compose.frontend.yaml up --build -d
+```
+
+Open [Roomline](http://127.0.0.1:3000) once the API has started. Set `FRONTEND_PORT` in the root `.env` to change port 3000. Use the development accounts described above. Keep all secrets in the backend environment. The browser keeps its bearer token in memory and asks you to sign in after a reload or expiry. Stop the stack with `docker compose -f compose.yaml -f compose.frontend.yaml down`.
+
+- **Find a room** searches by local date, time and minimum seats. An earlier end time means the next day. Select **Book room** to name the meeting and optionally repeat it daily or weekly. The count includes the first meeting. Availability covers the first slot and the server checks every occurrence on submission.
+- **My bookings** shows live and upcoming meetings first. Edit or cancel a future occurrence, check in after the start during the server's grace period, or choose **History** for past, cancelled and released bookings. **Notifications** shows your own events and reminders.
+- Admins get **All bookings**, **Manage rooms** and **Utilization**. Admin bookings are made under the signed-in admin's identity. The report includes retired rooms. Room artwork is illustrative.
+
+### Run and verify the frontend locally
+
+With Node.js 24 and npm, start the backend as above, then run
+
+```sh
+cd frontend
+npm install
+npm run lint
+npm test
+npm run build
+npm run dev
+```
+
+Open the loopback URL printed by Vite. Its development proxy uses port 8080 by default. For a custom API port, run e.g. `API_PORT=8081 npm run dev`. Both Vite and Nginx forward same-origin `/api/` calls to the existing Go routes. The root `.env` is outside the frontend build context. Never put credentials into a Vite variable.
+
+The unit tests use the Node test runner and cover local time conversion, DST, booking states, pagination and HTTP failures. For an isolated integration check, run `./scripts/frontend-smoke.sh` from the repository root with Node.js 24, Docker Compose and OpenSSL. It builds the UI, runs lint and unit tests in the build stage, and exercises the frontend HTTP client through Nginx against a fresh API and PostgreSQL instance. It uses random development secrets and ephemeral ports, then removes only its disposable project and volume. This checks the HTTP flows. To check rendering, sign in at desktop and mobile widths, create a short series, edit one occurrence, cancel another and inspect the inbox. Sign in as admin to verify the additional navigation and report.
+
 ## Run Go locally
 
 Use Go 1.27.4 and PostgreSQL 17 with permission to install `btree_gist`. The following uses the database container after the first Docker start and runs the API directly on port 8080.
@@ -135,6 +166,10 @@ A reminder can be delivered twice if a process restarts after writing it. Each n
 
 [go.mod](go.mod) pins versions and lists indirect runtime dependencies. These include pgpassfile and pgservicefile for PostgreSQL configuration, puddle for pooling, interpolate and multierr for migration support, and Go x/sync and x/text for concurrency and text handling. [go.sum](go.sum) records checksums. Tests use the Go standard library. Infrastructure uses Docker Compose and PostgreSQL with the bundled btree_gist extension.
 
+The frontend uses React and React DOM for rendering, TypeScript and the React type declarations for static checking, Vite for local serving and bundling, and ESLint with typescript-eslint for linting. It uses browser fetch, Intl, native dialogs, CSS and inline SVG. [package.json](frontend/package.json) lists the dependencies. Nginx serves the built assets and proxies API requests.
+
 ## AI assistance
 
 OpenAI Codex was used throughout to interpret the requirements, design the service, write Go and SQL, create Docker configuration and tests, run local checks, and draft the documentation and API specification. Codex also reviewed the implementation, reproduced concurrency and validation defects on disposable PostgreSQL instances, and implemented fixes and regression tests. The concurrency, lifecycle and permission rules are explained in the design notes so they can be reviewed and changed independently.
+
+Codex also read the assessment and API contract, implemented the optional dashboard, wrote its tests, reverse proxy and Compose configuration, and drafted the frontend documentation. The implementation uses the existing Go endpoints and leaves the server responsible for authorization, conflict detection and booking transitions.
