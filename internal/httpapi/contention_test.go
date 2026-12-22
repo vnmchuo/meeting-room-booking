@@ -173,3 +173,112 @@ func TestImmediateReminders(t *testing.T) {
 		t.Fatal("reminder failure changed bookings or events")
 	}
 }
+
+func TestConcurrentTransitions(t *testing.T) {
+	store, alex := fixture(t)
+	ctx := t.Context()
+	at := time.Now().Add(time.Hour)
+	create := func(start time.Time) string {
+		t.Helper()
+		var rows []domain.Booking
+		must(t, json.Unmarshal(alex.expect(t, 201, "POST", "/bookings", bodyAt(start)), &rows))
+		return fmt.Sprintf("/bookings/%d", rows[0].ID)
+	}
+	first := create(at)
+	second := create(at.Add(2 * time.Hour))
+	for _, tc := range []struct{ method, a, b, body string }{
+		{"PUT", first, second, bodyAt(at.Add(4 * time.Hour))},
+		{"DELETE", first, first, ""},
+	} {
+		gate := make(chan struct{})
+		codes := make(chan int, 2)
+		for _, path := range []string{tc.a, tc.b} {
+			go func() { <-gate; codes <- alex.request(tc.method, path, tc.body).Code }()
+		}
+		close(gate)
+		a, b := <-codes, <-codes
+		if min(a, b) != 200 || max(a, b) != 409 {
+			t.Fatalf("%s returned %d and %d", tc.method, a, b)
+		}
+	}
+	var updated, cancelled int
+	must(t, store.DB.QueryRow(ctx, "SELECT count(*) FILTER (WHERE event='updated'), count(*) FILTER (WHERE event='cancelled') FROM notifications").Scan(&updated, &cancelled))
+	if updated != 1 || cancelled != 1 {
+		t.Fatalf("unexpected event counts %d, %d", updated, cancelled)
+	}
+
+	// Queue retirement behind a creator with the shared lock already acquired.
+	tx := holdLock(t, store, "SELECT id FROM rooms WHERE id=2 FOR SHARE")
+	result := make(chan error, 1)
+	go func() { result <- store.Retire(ctx, 2) }()
+	waitForBlock(t, tx)
+	_, err := tx.Exec(ctx, "INSERT INTO bookings(room_id,user_id,title,starts_at,ends_at) VALUES(2,1,'reserved',$1,$2)", at, at.Add(time.Hour))
+	must(t, err)
+	must(t, tx.Commit(ctx))
+	if err := <-result; err != domain.ErrConflict {
+		t.Fatalf("retirement missed concurrent booking: %v", err)
+	}
+}
+
+func TestWorkerConcurrencyAndRollback(t *testing.T) {
+	store, alex := fixture(t)
+	ctx := t.Context()
+	at := time.Now().Add(time.Hour)
+	for _, start := range []time.Time{at, at.Add(2 * time.Hour)} {
+		alex.expect(t, 201, "POST", "/bookings", bodyAt(start))
+	}
+	// Hold the attended row while check-in waits. A competing release pass
+	// at a simulated deadline must skip it, then respect its new status.
+	_, err := store.DB.Exec(ctx, "UPDATE bookings SET starts_at=now()-interval '1 minute' WHERE id=1")
+	must(t, err)
+	tx := holdLock(t, store, "SELECT id FROM bookings WHERE id=1 FOR UPDATE")
+	check := make(chan int, 1)
+	go func() { check <- alex.request("POST", "/bookings/1/check-in", "").Code }()
+	waitForBlock(t, tx)
+	run := func(now time.Time) error {
+		return store.ProcessDue(ctx, now, 10*time.Minute, 15*time.Minute)
+	}
+	must(t, run(at))
+	must(t, tx.Commit(ctx))
+	if code := <-check; code != 200 {
+		t.Fatalf("check-in returned %d", code)
+	}
+
+	tick := func(now time.Time) {
+		t.Helper()
+		gate := make(chan struct{})
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { <-gate; results <- run(now) }()
+		}
+		close(gate)
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	tick(at.Add(110 * time.Minute))
+	_, err = store.DB.Exec(ctx, "ALTER TABLE notifications ADD CONSTRAINT reject_release CHECK (event <> 'released')")
+	must(t, err)
+	due := at.Add(130 * time.Minute)
+	if err := run(due); err == nil {
+		t.Fatal("expected release event failure")
+	}
+	var status string
+	must(t, store.DB.QueryRow(ctx, "SELECT status FROM bookings WHERE id=2").Scan(&status))
+	if status != "confirmed" {
+		t.Fatalf("failed release persisted %s", status)
+	}
+	_, err = store.DB.Exec(ctx, "ALTER TABLE notifications DROP CONSTRAINT reject_release")
+	must(t, err)
+	tick(due)
+	must(t, run(due))
+	var got string
+	must(t, store.DB.QueryRow(ctx, `SELECT string_agg(booking_id::text||':'||event,',' ORDER BY booking_id,id)
+		FROM notifications WHERE event <> 'created'`).Scan(&got))
+	if got != "1:checked_in,2:reminder,2:released" {
+		t.Fatalf("unexpected transitions: %s", got)
+	}
+	alex.expect(t, 409, "POST", "/bookings/2/check-in", "")
+}

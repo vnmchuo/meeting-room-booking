@@ -109,7 +109,7 @@ go test -count=1 ./...
 go test -race -count=1 ./...
 ```
 
-The HTTP tests use the real Chi router, bcrypt login, transactions and PostgreSQL constraints. They race 12 requests for a slot, check ownership, verify adjacent windows and atomic series rollback, and exercise the worker twice per simulated time to detect duplicate events.
+The HTTP tests use the real Chi router, bcrypt login, transactions and PostgreSQL constraints. They race competing reservations, edits and workers, hold database locks across booking deadlines, and check ownership, reminder deduplication, timeout rollback and test database isolation. Use `go test -v -count=1 ./...` to see each test and any skips.
 
 The [GitHub Actions workflow](.github/workflows/ci.yml) checks formatting, vet and race-enabled tests on pushes and pull requests using a local PostgreSQL container.
 
@@ -137,4 +137,4 @@ A reminder can be delivered twice if a process restarts after writing it. Each n
 
 ## AI assistance
 
-OpenAI Codex was used throughout to interpret the requirements, design the service, write Go and SQL, create Docker configuration and tests, run local checks, and draft the documentation and API specification. The concurrency, lifecycle and permission rules are explained in the design notes so they can be reviewed and changed independently.
+OpenAI Codex was used throughout to interpret the requirements, design the service, write Go and SQL, create Docker configuration and tests, run local checks, and draft the documentation and API specification. Codex also reviewed the implementation, reproduced concurrency and validation defects on disposable PostgreSQL instances, and implemented fixes and regression tests. The concurrency, lifecycle and permission rules are explained in the design notes so they can be reviewed and changed independently.
