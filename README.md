@@ -77,6 +77,7 @@ See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas
 | DELETE /bookings/{id} | Cancel one future reservation as owner or admin |
 | POST /bookings/{id}/check-in | Confirm attendance as owner or admin |
 | GET /notifications | List the caller's in-app events and reminders |
+| GET /admin/reports/rooms | Review 30-day utilization and no-shows as admin |
 
 List endpoints support `limit` (default 50, max 100) and `offset` (default 0, max 1000000). Use RFC 3339 with an explicit offset, for example `2030-04-02T09:00:00Z`. URL-encode plus signs in query strings. See [design notes](docs/DESIGN.md) for time, recurrence and lifecycle rules.
 
@@ -95,7 +96,15 @@ go test -race -count=1 ./...
 
 The HTTP tests use the real Chi router, bcrypt login, transactions and PostgreSQL constraints. They race 12 requests for a slot, check ownership, verify adjacent windows and atomic series rollback, and exercise the worker twice per simulated time to detect duplicate events.
 
-## Reliability idea
+The [GitHub Actions workflow](.github/workflows/ci.yml) checks formatting, vet and race-enabled tests on pushes and pull requests using a local PostgreSQL container.
+
+## Product and reliability ideas
+
+### Identify underused rooms
+
+Admins can compare estimated room use and missed reservations with `GET /admin/reports/rooms`. A room that is frequently reserved but rarely checked into may need better reminders or a shorter grace period. The report shows all rooms, including retired ones, over the last 30 days. It divides checked-in reservation time inside the window by 720 hours. It counts released bookings that started during the window. A check-in is evidence of attendance, but early departures and exact arrival times are unknown.
+
+### Keep the inbox reliable
 
 A reminder can be delivered twice if a process restarts after writing it. Each notification has a unique booking, revision and event combination. This makes worker retries safe and allows a rescheduled booking to receive a fresh reminder. The booking mutation and its event commit together so a failed series never produces misleading confirmations.
 

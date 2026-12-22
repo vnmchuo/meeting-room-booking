@@ -115,6 +115,21 @@ func TestAPI(t *testing.T) {
 	payload := func(room int, at time.Time, extra string) string {
 		return fmt.Sprintf(`{"room_id":%d,"title":"Meeting","starts_at":%q,"ends_at":%q%s}`, room, at.Format(time.RFC3339), at.Add(time.Hour).Format(time.RFC3339), extra)
 	}
+	t.Run("admin room report", func(t *testing.T) {
+		const path = "/admin/reports/rooms"
+		alex.expect(t, 403, "GET", path, "")
+		// Build a deterministic past window. Include one cancelled meeting and a quiet room.
+		_, err := store.DB.Exec(ctx, `INSERT INTO bookings(user_id,room_id,title,starts_at,ends_at,status)
+ VALUES (1,1,'attended',now()-interval '26 hours',now()-interval '2 hours','checked_in'),
+        (1,1,'unused',now()-interval '2 hours',now()-interval '1 hour','released'),
+        (1,1,'cancelled',now()-interval '4 hours',now()-interval '3 hours','cancelled')`)
+		must(t, err)
+		var report struct{ Rooms []postgres.RoomUsage }
+		must(t, json.Unmarshal(admin.expect(t, 200, "GET", path, ""), &report))
+		if len(report.Rooms) != 2 || report.Rooms[0].NoShows != 1 || report.Rooms[0].Utilization != 3.33 || report.Rooms[1].Utilization != 0 {
+			t.Fatal(report)
+		}
+	})
 	t.Run("access and input", func(t *testing.T) {
 		public.expect(t, 401, "GET", "/rooms", "")
 		public.expect(t, 401, "POST", "/login", `{"email":"alex@example.com","password":"incorrect"}`)

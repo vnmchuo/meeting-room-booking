@@ -12,6 +12,7 @@ import (
 )
 
 func (a API) routes(r chi.Router) {
+	r.Get("/admin/reports/rooms", a.auth(true, a.report))
 	r.Get("/rooms", a.auth(false, a.rooms))
 	r.Get("/rooms/available", a.auth(false, a.rooms))
 	r.Post("/rooms", a.auth(true, a.saveRoom))
@@ -196,4 +197,18 @@ func (a API) notifications(w http.ResponseWriter, r *http.Request, u domain.User
 		return err
 	}
 	return ok(w, items)
+}
+
+func (a API) report(w http.ResponseWriter, r *http.Request, u domain.User) error {
+	p, err := page(r)
+	if err != nil {
+		return err
+	}
+	to := time.Now().UTC().Truncate(time.Microsecond)
+	from := to.Add(-30 * 24 * time.Hour)
+	rooms, err := a.Service.Store.Usage(r.Context(), from, to, p)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"from": from, "to": to, "rooms": rooms})
 }

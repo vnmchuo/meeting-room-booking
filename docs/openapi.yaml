@@ -10,6 +10,36 @@ servers:
 security:
   - bearer: []
 paths:
+  /admin/reports/rooms:
+    get:
+      summary: Estimated utilization and no-shows over the last 30 days (admin)
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Checked-in reservation time as a percentage of elapsed time and counts of released bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      from: {type: string, format: date-time}
+                      to: {type: string, format: date-time}
+                      rooms:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            room_id: {type: integer, format: int64}
+                            name: {type: string}
+                            utilization_percent: {type: number, minimum: 0, maximum: 100}
+                            no_shows: {type: integer, minimum: 0}
+        '403': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /login:
     post:
       summary: Sign in for one hour
