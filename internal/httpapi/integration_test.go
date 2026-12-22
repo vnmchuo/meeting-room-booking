@@ -145,7 +145,7 @@ func (c client) login(t *testing.T, name, password string) client {
 
 func TestAPI(t *testing.T) {
 	store, password := setup(t)
-	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute}
+	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 	public := client{router: httpapi.API{Service: svc}.Router()}
 	alex := public.login(t, "alex", password)
 	sam := public.login(t, "sam", password)
@@ -267,7 +267,7 @@ func TestAPI(t *testing.T) {
 	})
 	t.Run("reminders and automatic release", func(t *testing.T) {
 		store, password := setup(t)
-		svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute}
+		svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 		public := client{router: httpapi.API{Service: svc}.Router()}
 		alex := public.login(t, "alex", password)
 		alex.expect(t, 201, "POST", "/bookings", payload(2, start, ""))

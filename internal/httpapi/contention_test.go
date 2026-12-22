@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 func fixture(t *testing.T) (postgres.Store, client) {
 	t.Helper()
 	store, password := setup(t)
-	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute}
+	svc := app.Service{Store: store, Key: []byte(rand.Text() + rand.Text()), Grace: 10 * time.Minute, ReminderLead: 15 * time.Minute}
 	public := client{router: httpapi.API{Service: svc}.Router()}
 	return store, public.login(t, "alex", password)
 }
@@ -131,5 +132,44 @@ func TestBlockedMutationTimeout(t *testing.T) {
 		if got := string(alex.expect(t, 200, "GET", path, "")); got != "[]" {
 			t.Fatalf("timeout left rows in %s: %s", path, got)
 		}
+	}
+}
+
+func TestImmediateReminders(t *testing.T) {
+	store, alex := fixture(t)
+	ctx := t.Context()
+	near := time.Now().Add(10 * time.Second)
+	var rows []domain.Booking
+	must(t, json.Unmarshal(alex.expect(t, 201, "POST", "/bookings", bodyAt(near)), &rows))
+	path := fmt.Sprintf("/bookings/%d", rows[0].ID)
+	check := func(want string) {
+		t.Helper()
+		var got string
+		must(t, store.DB.QueryRow(ctx, "SELECT string_agg(revision::text,',' ORDER BY revision) FROM notifications WHERE event='reminder'").Scan(&got))
+		if got != want {
+			t.Fatalf("reminder revisions %q, want %q", got, want)
+		}
+	}
+	check("1")
+	alex.expect(t, 200, "PUT", path, bodyAt(near.Add(time.Hour)))
+	check("1")
+	alex.expect(t, 200, "PUT", path, bodyAt(near.Add(time.Minute)))
+	check("1,3")
+	for range 2 {
+		must(t, store.ProcessDue(ctx, time.Now(), 10*time.Minute, 15*time.Minute))
+	}
+	check("1,3")
+
+	// Reject only reminders. Both the ordinary event and booking must roll back.
+	_, err := store.DB.Exec(ctx, "ALTER TABLE notifications ADD CONSTRAINT reject_reminder CHECK (event <> 'reminder') NOT VALID")
+	must(t, err)
+	before := alex.expect(t, 200, "GET", "/bookings", "")
+	events := alex.expect(t, 200, "GET", "/notifications", "")
+	alex.expect(t, 500, "PUT", path, bodyAt(near.Add(2*time.Minute)))
+	otherRoom := strings.Replace(bodyAt(near.Add(3*time.Minute)), `"room_id":1`, `"room_id":2`, 1)
+	alex.expect(t, 500, "POST", "/bookings", otherRoom)
+	if string(before) != string(alex.expect(t, 200, "GET", "/bookings", "")) ||
+		string(events) != string(alex.expect(t, 200, "GET", "/notifications", "")) {
+		t.Fatal("reminder failure changed bookings or events")
 	}
 }

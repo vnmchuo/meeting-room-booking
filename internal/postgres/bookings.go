@@ -22,7 +22,7 @@ func lockRoom(ctx context.Context, tx pgx.Tx, id int64) error {
 	return translate(tx.QueryRow(ctx, "SELECT active FROM rooms WHERE id=$1 AND active FOR SHARE", id).Scan(&active))
 }
 
-func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) ([]domain.Booking, error) {
+func (s Store) Create(ctx context.Context, owner int64, items []domain.Details, lead time.Duration) ([]domain.Booking, error) {
 	var result []domain.Booking
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		if err := lockRoom(ctx, tx, items[0].RoomID); err != nil {
@@ -44,7 +44,7 @@ func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) 
 			if err != nil {
 				return err
 			}
-			if err := notify(ctx, tx, b, "created"); err != nil {
+			if err := notify(ctx, tx, b, "created", lead); err != nil {
 				return err
 			}
 			result = append(result, b)
@@ -60,7 +60,7 @@ func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) 
 
 // Change calls apply on copies of the locked row. It must only mutate its argument.
 // Replay the same transition with the current clock after any persistence waits.
-func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking) error) (domain.Booking, error) {
+func (s Store) Change(ctx context.Context, id int64, lead time.Duration, apply func(*domain.Booking) error) (domain.Booking, error) {
 	var result domain.Booking
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		b, err := scanBooking(tx.QueryRow(ctx, "SELECT "+columns+" FROM bookings WHERE id=$1 FOR UPDATE", id))
@@ -85,7 +85,7 @@ func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking)
 		if event == "confirmed" {
 			event = "updated"
 		}
-		if err := notify(ctx, tx, result, event); err != nil {
+		if err := notify(ctx, tx, result, event, lead); err != nil {
 			return err
 		}
 		// Recheck both the original lifecycle and the replacement time before commit.

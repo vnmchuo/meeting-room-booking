@@ -12,11 +12,11 @@ func (s Service) Create(ctx context.Context, u domain.User, req domain.CreateReq
 	if err != nil {
 		return nil, err
 	}
-	return s.Store.Create(ctx, u.ID, items)
+	return s.Store.Create(ctx, u.ID, items, s.ReminderLead)
 }
 
 func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.Details) (domain.Booking, error) {
-	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
+	return s.Store.Change(ctx, id, s.ReminderLead, func(b *domain.Booking) error {
 		now := time.Now()
 		if err := b.CanEdit(u, now); err != nil {
 			return err
@@ -35,7 +35,7 @@ func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.De
 }
 
 func (s Service) CheckIn(ctx context.Context, u domain.User, id int64) (domain.Booking, error) {
-	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
+	return s.Store.Change(ctx, id, s.ReminderLead, func(b *domain.Booking) error {
 		return b.CheckIn(u, time.Now(), s.Grace)
 	})
 }

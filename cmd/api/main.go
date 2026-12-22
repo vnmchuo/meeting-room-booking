@@ -68,10 +68,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	service := app.Service{Store: store, Key: []byte(key), Grace: grace}
+	service := app.Service{Store: store, Key: []byte(key), Grace: grace, ReminderLead: lead}
 	workerCtx, cancelWorker := context.WithCancel(ctx)
 	defer cancelWorker()
-	go service.RunWorker(workerCtx, interval, lead)
+	go service.RunWorker(workerCtx, interval)
 	api := httpapi.API{Service: service}
 	srv := http.Server{Addr: ":8080", Handler: api.Router(), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)

@@ -9,9 +9,20 @@ import (
 	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
-func notify(ctx context.Context, tx pgx.Tx, b domain.Booking, event string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO notifications(booking_id,user_id,event,revision,starts_at) VALUES($1,$2,$3,$4,$5)`, b.ID, b.UserID, event, b.Revision, b.Start)
-	return err
+func notify(ctx context.Context, tx pgx.Tx, b domain.Booking, event string, lead time.Duration) error {
+	insert := func(event string) error {
+		_, err := tx.Exec(ctx, `INSERT INTO notifications(booking_id,user_id,event,revision,starts_at) VALUES($1,$2,$3,$4,$5)`, b.ID, b.UserID, event, b.Revision, b.Start)
+		return err
+	}
+	if err := insert(event); err != nil {
+		return err
+	}
+	// A booking can start before the next poll. The worker's ON CONFLICT
+	// shares the same (booking, revision, event) key with this transaction.
+	if b.Status == "confirmed" && !b.Start.After(time.Now().Add(lead)) {
+		return insert("reminder")
+	}
+	return nil
 }
 
 func (s Store) Inbox(ctx context.Context, uid int64, p domain.Page) ([]domain.Notification, error) {

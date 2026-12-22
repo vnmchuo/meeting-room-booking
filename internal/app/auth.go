@@ -15,9 +15,10 @@ import (
 )
 
 type Service struct {
-	Store postgres.Store
-	Grace time.Duration
-	Key   []byte
+	Store        postgres.Store
+	Grace        time.Duration
+	ReminderLead time.Duration
+	Key          []byte
 }
 
 type claims struct {

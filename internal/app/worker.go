@@ -8,12 +8,12 @@ import (
 	"time"
 )
 
-func (s Service) RunWorker(ctx context.Context, interval, lead time.Duration) {
+func (s Service) RunWorker(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		job, cancel := context.WithTimeout(ctx, 12*time.Second)
-		err := s.Store.ProcessDue(job, time.Now(), s.Grace, lead)
+		err := s.Store.ProcessDue(job, time.Now(), s.Grace, s.ReminderLead)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			var dbErr interface{ SQLState() string }
