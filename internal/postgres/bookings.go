@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -27,6 +28,10 @@ func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) 
 		if err := lockRoom(ctx, tx, items[0].RoomID); err != nil {
 			return err
 		}
+		// Occurrences are chronological. The first start bounds the entire series.
+		if !items[0].Start.After(time.Now()) {
+			return domain.ErrInvalid
+		}
 		var series *string
 		if len(items) > 1 {
 			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&series); err != nil {
@@ -44,12 +49,17 @@ func (s Store) Create(ctx context.Context, owner int64, items []domain.Details) 
 			}
 			result = append(result, b)
 		}
-		return nil
+		// Exclusion checks and event inserts can also wait on other transactions.
+		if !items[0].Start.After(time.Now()) {
+			return domain.ErrInvalid
+		}
+		return ctx.Err()
 	})
 	return result, translate(err)
 }
 
-// Change validates the transition against the latest locked version.
+// Change calls apply on copies of the locked row. It must only mutate its argument.
+// Replay the same transition with the current clock after any persistence waits.
 func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking) error) (domain.Booking, error) {
 	var result domain.Booking
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
@@ -57,6 +67,7 @@ func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking)
 		if err != nil {
 			return err
 		}
+		original := b
 		if err := apply(&b); err != nil {
 			return err
 		}
@@ -74,7 +85,14 @@ func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking)
 		if event == "confirmed" {
 			event = "updated"
 		}
-		return notify(ctx, tx, result, event)
+		if err := notify(ctx, tx, result, event); err != nil {
+			return err
+		}
+		// Recheck both the original lifecycle and the replacement time before commit.
+		if err := apply(&original); err != nil {
+			return err
+		}
+		return ctx.Err()
 	})
 	return result, translate(err)
 }

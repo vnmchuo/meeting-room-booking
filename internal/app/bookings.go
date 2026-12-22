@@ -25,10 +25,11 @@ func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.De
 			b.Status = "cancelled"
 			return nil
 		}
-		if err := d.Validate(now); err != nil {
+		replacement := *d
+		if err := replacement.Validate(now); err != nil {
 			return err
 		}
-		b.Details = *d
+		b.Details = replacement
 		return nil
 	})
 }
