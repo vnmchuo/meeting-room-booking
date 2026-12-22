@@ -1,0 +1,7 @@
+services:
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
