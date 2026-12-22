@@ -109,11 +109,11 @@ paths:
         - name: starts_at
           in: query
           required: true
-          schema: {type: string, format: date-time}
+          schema: {$ref: '#/components/schemas/Instant'}
         - name: ends_at
           in: query
           required: true
-          schema: {type: string, format: date-time}
+          schema: {$ref: '#/components/schemas/Instant'}
         - {$ref: '#/components/parameters/Capacity'}
         - {$ref: '#/components/parameters/Limit'}
         - {$ref: '#/components/parameters/Offset'}
@@ -161,17 +161,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - {$ref: '#/components/schemas/Details'}
-                - type: object
-                  properties:
-                    recurrence:
-                      type: object
-                      additionalProperties: false
-                      required: [frequency, count]
-                      properties:
-                        frequency: {type: string, enum: [daily, weekly]}
-                        count: {type: integer, minimum: 2, maximum: 52, description: Includes the first occurrence}
+              $ref: '#/components/schemas/CreateBooking'
       responses:
         '201': {$ref: '#/components/responses/Bookings'}
         '409': {$ref: '#/components/responses/Error'}
@@ -185,7 +175,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/Details'}
+            schema: {$ref: '#/components/schemas/ReplaceBooking'}
       responses:
         '200': {$ref: '#/components/responses/Booking'}
         '409': {$ref: '#/components/responses/Error'}
@@ -260,6 +250,39 @@ components:
         name: {type: string, minLength: 1, maxLength: 100}
         capacity: {type: integer, minimum: 1, maximum: 10000}
         active: {type: boolean, readOnly: true}
+    Instant:
+      type: string
+      format: date-time
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'
+    ReplaceBooking:
+      description: Replace a single occurrence with a future booking.
+      type: object
+      additionalProperties: false
+      required: [room_id, title, starts_at, ends_at]
+      properties:
+        room_id: {type: integer, format: int64, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 150, description: Nonblank after trimming}
+        starts_at: {$ref: '#/components/schemas/Instant'}
+        ends_at: {$ref: '#/components/schemas/Instant'}
+    CreateBooking:
+      description: The first occurrence must start in the future.
+      type: object
+      additionalProperties: false
+      required: [room_id, title, starts_at, ends_at]
+      properties:
+        room_id: {type: integer, format: int64, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 150, description: Nonblank after trimming}
+        starts_at: {$ref: '#/components/schemas/Instant'}
+        ends_at: {$ref: '#/components/schemas/Instant'}
+        recurrence:
+          type: object
+          nullable: true
+          description: Omit or use null for a single booking.
+          additionalProperties: false
+          required: [frequency, count]
+          properties:
+            frequency: {type: string, enum: [daily, weekly]}
+            count: {type: integer, minimum: 2, maximum: 52, description: Includes the first occurrence}
     Details:
       type: object
       required: [room_id, title, starts_at, ends_at]

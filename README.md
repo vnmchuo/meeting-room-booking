@@ -79,7 +79,7 @@ See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas
 | GET /notifications | List the caller's in-app events and reminders |
 | GET /admin/reports/rooms | Review 30-day utilization and no-shows as admin |
 
-List endpoints support `limit` (default 50, max 100) and `offset` (default 0, max 1000000). Use RFC 3339 with an explicit offset, for example `2030-04-02T09:00:00Z`. URL-encode plus signs in query strings. See [design notes](docs/DESIGN.md) for time, recurrence and lifecycle rules.
+List endpoints support `limit` (default 50, max 100) and `offset` (default 0, max 1000000). Use RFC 3339 with up to six fractional digits and an explicit offset, for example `2030-04-02T09:00:00Z`. URL-encode plus signs in query strings. See [design notes](docs/DESIGN.md) for time, recurrence and lifecycle rules.
 
 ## Verify
 

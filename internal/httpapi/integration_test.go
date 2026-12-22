@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -169,6 +170,20 @@ func TestAPI(t *testing.T) {
 		if len(report.Rooms) != 2 || report.Rooms[0].NoShows != 1 || report.Rooms[0].Utilization != 3.33 || report.Rooms[1].Utilization != 0 {
 			t.Fatal(report)
 		}
+	})
+	t.Run("timestamp and request contract", func(t *testing.T) {
+		at := start.Format("2006-01-02T15:04:05")
+		end := start.Add(time.Hour).Format(time.RFC3339)
+		for _, suffix := range []string{"+24:00", "-03:60", ".1234567Z", ".0000000001Z", ",5Z", ""} {
+			bad := at + suffix
+			body := strings.Replace(payload(1, start, ""), start.Format(time.RFC3339), bad, 1)
+			alex.expect(t, 400, "POST", "/bookings", body)
+			alex.expect(t, 400, "PUT", "/bookings/1", body)
+			alex.expect(t, 400, "GET", "/rooms/available?starts_at="+url.QueryEscape(bad)+"&ends_at="+end, "")
+		}
+		alex.expect(t, 200, "GET", "/rooms/available?starts_at="+url.QueryEscape(at+".123456+00:00")+"&ends_at="+end, "")
+		alex.expect(t, 400, "PUT", "/bookings/1", payload(1, start, `,"recurrence":null`))
+		alex.expect(t, 400, "POST", "/bookings", payload(1, start, `,"unknown":1`))
 	})
 	t.Run("access and input", func(t *testing.T) {
 		public.expect(t, 401, "GET", "/rooms", "")

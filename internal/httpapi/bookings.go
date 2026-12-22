@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -68,18 +69,46 @@ func page(r *http.Request, extra ...string) (domain.Page, error) {
 	return p, err
 }
 
+// Check the wire format first. time.Parse accepts offsets like +24:00 and
+// silently truncates long fractions. PostgreSQL stores microseconds.
+var instant = regexp.MustCompile("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$")
+
+func parseWindow(start, end string) (domain.Window, error) {
+	if !instant.MatchString(start) || !instant.MatchString(end) {
+		return domain.Window{}, domain.ErrInvalid
+	}
+	from, startErr := time.Parse(time.RFC3339, start)
+	to, endErr := time.Parse(time.RFC3339, end)
+	w := domain.Window{Start: from, End: to}
+	if startErr != nil || endErr != nil || !w.Valid() {
+		return domain.Window{}, domain.ErrInvalid
+	}
+	return w, nil
+}
+
+type bookingInput struct {
+	RoomID int64  `json:"room_id"`
+	Title  string `json:"title"`
+	Start  string `json:"starts_at"`
+	End    string `json:"ends_at"`
+}
+
+func (in bookingInput) details() (domain.Details, error) {
+	w, err := parseWindow(in.Start, in.End)
+	return domain.Details{RoomID: in.RoomID, Title: in.Title, Window: w}, err
+}
+
 func (a API) rooms(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	q := r.URL.Query()
 	keys := []string{"capacity"}
 	var window *domain.Window
 	if r.URL.Path == "/rooms/available" {
 		keys = append(keys, "starts_at", "ends_at")
-		start, e1 := time.Parse(time.RFC3339, q.Get("starts_at"))
-		end, e2 := time.Parse(time.RFC3339, q.Get("ends_at"))
-		window = &domain.Window{Start: start, End: end}
-		if e1 != nil || e2 != nil || !window.Valid() {
-			return domain.ErrInvalid
+		w, err := parseWindow(q.Get("starts_at"), q.Get("ends_at"))
+		if err != nil {
+			return err
 		}
+		window = &w
 	}
 	p, err := page(r, keys...)
 	if err != nil {
@@ -144,11 +173,18 @@ func (a API) history(w http.ResponseWriter, r *http.Request, u domain.User) erro
 }
 
 func (a API) create(w http.ResponseWriter, r *http.Request, u domain.User) error {
-	var in domain.CreateRequest
+	var in struct {
+		bookingInput
+		Recurrence *domain.Recurrence `json:"recurrence"`
+	}
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
-	bookings, err := a.Service.Create(r.Context(), u, in)
+	details, err := in.details()
+	if err != nil {
+		return err
+	}
+	bookings, err := a.Service.Create(r.Context(), u, domain.CreateRequest{Details: details, Recurrence: in.Recurrence})
 	if err != nil {
 		return err
 	}
@@ -163,10 +199,15 @@ func (a API) edit(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	}
 	var in *domain.Details
 	if r.Method == http.MethodPut {
-		in = new(domain.Details)
-		if err := decode(w, r, in); err != nil {
+		var input bookingInput
+		if err := decode(w, r, &input); err != nil {
 			return err
 		}
+		details, err := input.details()
+		if err != nil {
+			return err
+		}
+		in = &details
 	}
 	b, err := a.Service.Edit(r.Context(), u, id, in)
 	if err != nil {
