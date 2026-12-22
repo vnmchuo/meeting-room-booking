@@ -2,7 +2,30 @@
 
 A Go REST service for finding rooms, reserving a single slot or a series, and reclaiming unattended bookings. One process serves HTTP and runs the reminder and release worker. PostgreSQL is the source of truth.
 
+## Live demo
+
+[Open Roomline on Railway](https://roomline-production-ffdfed81.up.railway.app/)
+
+**Demo passwords are provided privately to reviewers.** These accounts are shared, so please use fictional meeting details.
+
+| Role | Email | What to try |
+|---|---|---|
+| Member | `alex@example.com`, `sam@example.com` | Search for rooms, make a booking and check notifications |
+| Admin | `admin@example.com` | Manage rooms, review all bookings and view utilization |
+
+The demo runs on a [Railway trial](https://docs.railway.com/pricing/free-plan#trial). Services stop after 30 days or when the one-time $5 credit runs out, whichever comes first. If the demo is offline, [run the full stack locally](#optional-frontend).
+
 ## Deploy the Roomline demo
+
+### Railway
+
+1. Create a Railway project with a [PostgreSQL service](https://docs.railway.com/databases/postgresql) and an application service connected to this GitHub repository.
+2. Use the repository root and set [`RAILWAY_DOCKERFILE_PATH`](https://docs.railway.com/builds/dockerfiles) to `Dockerfile.render` on the application service. This image serves React and the Go API on the same domain and listens on Railway's assigned `PORT`.
+3. Set `DATABASE_URL` by referencing the PostgreSQL service's `DATABASE_URL`. Set `JWT_SECRET` to a fresh random key of at least 32 bytes. For the first deployment on an empty database, set `SEED_DEV=true` and supply independent random values for `SEED_PASSWORD` and `SEED_ADMIN_PASSWORD` (12–72 bytes each). Keep all secrets in Railway service variables.
+4. Set the [health check path](https://docs.railway.com/deployments/healthchecks) to `/healthz` and deploy. The app runs migrations, seeds the demo accounts and rooms, and starts the reminder and release worker. Under **Settings → Networking**, choose [Generate Domain](https://docs.railway.com/networking/public-networking) for the application service.
+5. Verify sign-in, then set `SEED_DEV=false`, remove both seed password variables and redeploy. The accounts remain in PostgreSQL.
+
+### Render
 
 Follow the [Render dashboard and verification guide](docs/RENDER.md) for one Docker Web Service and one managed PostgreSQL database. [Dockerfile.render](Dockerfile.render) bundles React with the Go API, listens on `0.0.0.0:$PORT` (default 8080), and serves the browser's same-origin `/api/` requests as well as the original REST paths. Use `/healthz` for readiness. Run `./scripts/render-smoke.sh` to test the deployment image locally against disposable PostgreSQL.
 
