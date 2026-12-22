@@ -2,8 +2,9 @@ package app
 
 import (
 	"crypto/rand"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 	"testing"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
 func TestToken(t *testing.T) {

@@ -1,12 +1,14 @@
 package httpapi
 
 import (
-	"github.com/go-chi/chi/v5"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
 func (a API) routes(r chi.Router) {
@@ -22,6 +24,7 @@ func (a API) routes(r chi.Router) {
 	r.Put("/bookings/{id}", a.auth(false, a.edit))
 	r.Delete("/bookings/{id}", a.auth(false, a.edit))
 }
+
 func resourceID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id < 1 {
@@ -29,6 +32,7 @@ func resourceID(r *http.Request) (int64, error) {
 	}
 	return id, nil
 }
+
 func number(q url.Values, key string, def, min, max int) (int, error) {
 	if !q.Has(key) {
 		return def, nil
@@ -39,6 +43,7 @@ func number(q url.Values, key string, def, min, max int) (int, error) {
 	}
 	return n, nil
 }
+
 func page(r *http.Request, extra ...string) (domain.Page, error) {
 	var p domain.Page
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -61,6 +66,7 @@ func page(r *http.Request, extra ...string) (domain.Page, error) {
 	p.Offset, err = number(q, "offset", 0, 0, 1000000)
 	return p, err
 }
+
 func (a API) rooms(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	q := r.URL.Query()
 	keys := []string{"capacity"}
@@ -88,6 +94,7 @@ func (a API) rooms(w http.ResponseWriter, r *http.Request, u domain.User) error 
 	}
 	return ok(w, rooms)
 }
+
 func (a API) saveRoom(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	var in domain.RoomInput
 	if err := decode(w, r, &in); err != nil {
@@ -111,6 +118,7 @@ func (a API) saveRoom(w http.ResponseWriter, r *http.Request, u domain.User) err
 	}
 	return ok(w, room)
 }
+
 func (a API) retire(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	id, err := resourceID(r)
 	if err != nil {
@@ -121,6 +129,7 @@ func (a API) retire(w http.ResponseWriter, r *http.Request, u domain.User) error
 	}
 	return ok(w, map[string]int64{"id": id})
 }
+
 func (a API) history(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	p, err := page(r)
 	if err != nil {
@@ -132,6 +141,7 @@ func (a API) history(w http.ResponseWriter, r *http.Request, u domain.User) erro
 	}
 	return ok(w, bookings)
 }
+
 func (a API) create(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	var in domain.CreateRequest
 	if err := decode(w, r, &in); err != nil {
@@ -144,6 +154,7 @@ func (a API) create(w http.ResponseWriter, r *http.Request, u domain.User) error
 	write(w, 201, "data", bookings)
 	return nil
 }
+
 func (a API) edit(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	id, err := resourceID(r)
 	if err != nil {
@@ -174,6 +185,7 @@ func (a API) checkIn(w http.ResponseWriter, r *http.Request, u domain.User) erro
 	}
 	return ok(w, b)
 }
+
 func (a API) notifications(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	p, err := page(r)
 	if err != nil {

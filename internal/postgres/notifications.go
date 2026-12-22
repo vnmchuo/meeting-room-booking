@@ -2,15 +2,18 @@ package postgres
 
 import (
 	"context"
-	"github.com/jackc/pgx/v5"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
 func notify(ctx context.Context, tx pgx.Tx, b domain.Booking, event string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO notifications(booking_id,user_id,event,revision,starts_at) VALUES($1,$2,$3,$4,$5)`, b.ID, b.UserID, event, b.Revision, b.Start)
 	return err
 }
+
 func (s Store) Inbox(ctx context.Context, uid int64, p domain.Page) ([]domain.Notification, error) {
 	rows, err := s.DB.Query(ctx, `SELECT id,booking_id,event,revision,starts_at,created_at FROM notifications
  WHERE user_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3`, uid, p.Limit, p.Offset)

@@ -2,8 +2,9 @@ package app
 
 import (
 	"context"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 	"time"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
 func (s Service) Create(ctx context.Context, u domain.User, req domain.CreateRequest) ([]domain.Booking, error) {
@@ -13,6 +14,7 @@ func (s Service) Create(ctx context.Context, u domain.User, req domain.CreateReq
 	}
 	return s.Store.Create(ctx, u.ID, items)
 }
+
 func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.Details) (domain.Booking, error) {
 	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
 		now := time.Now()

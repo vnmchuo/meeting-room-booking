@@ -9,8 +9,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
 //go:embed migrations/*.sql

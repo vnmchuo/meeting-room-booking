@@ -2,14 +2,16 @@ package app
 
 import (
 	"context"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/vnmchuo/meeting-room-booking/internal/domain"
-	"github.com/vnmchuo/meeting-room-booking/internal/postgres"
-	"golang.org/x/crypto/bcrypt"
 	"net/mail"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
+	"github.com/vnmchuo/meeting-room-booking/internal/postgres"
 )
 
 type Service struct {
@@ -40,10 +42,12 @@ func (s Service) Login(ctx context.Context, email, password string) (string, err
 	}
 	return s.sign(u)
 }
+
 func (s Service) sign(u domain.User) (string, error) {
 	c := claims{User: u, RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Subject: strconv.FormatInt(u.ID, 10), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(s.Key)
 }
+
 func (s Service) Verify(raw string) (domain.User, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(raw, &c, func(*jwt.Token) (any, error) { return s.Key, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer), jwt.WithExpirationRequired())

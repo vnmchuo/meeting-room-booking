@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/vnmchuo/meeting-room-booking/internal/app"
 	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
@@ -62,6 +63,7 @@ func (a API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, "data", map[string]string{"token": token})
 }
+
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || typ != "application/json" {
@@ -74,6 +76,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
+
 func ok(w http.ResponseWriter, v any) error { write(w, 200, "data", v); return nil }
 func write(w http.ResponseWriter, status int, key string, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -83,6 +86,7 @@ func write(w http.ResponseWriter, status int, key string, v any) {
 		slog.Warn("response write failed")
 	}
 }
+
 func fail(w http.ResponseWriter, err error) {
 	for target, status := range map[error]int{domain.ErrInvalid: 400, domain.ErrUnauthorized: 401, domain.ErrForbidden: 403, domain.ErrNotFound: 404, domain.ErrConflict: 409} {
 		if errors.Is(err, target) {

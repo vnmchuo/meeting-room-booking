@@ -24,6 +24,7 @@ type Room struct {
 	RoomInput
 	Active bool `json:"active"`
 }
+
 type Window struct {
 	Start time.Time `json:"starts_at"`
 	End   time.Time `json:"ends_at"`
@@ -73,6 +74,7 @@ type CreateRequest struct {
 	Details
 	Recurrence *Recurrence `json:"recurrence,omitempty"`
 }
+
 type Recurrence struct {
 	Frequency string `json:"frequency"`
 	Count     int    `json:"count"`

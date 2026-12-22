@@ -35,3 +35,31 @@ func TestSeries(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckInBounds(t *testing.T) {
+	start := time.Now()
+	for _, tc := range []struct {
+		at, end time.Duration
+		want    error
+	}{
+		{-1, time.Hour, ErrConflict}, {0, time.Hour, nil}, {10*time.Minute - 1, time.Hour, nil},
+		{10 * time.Minute, time.Hour, ErrConflict}, {time.Minute, time.Minute, ErrConflict},
+	} {
+		b := Booking{UserID: 1, Status: "confirmed", Details: Details{Window: Window{start, start.Add(tc.end)}}}
+		if got := b.CheckIn(User{ID: 1}, start.Add(tc.at), 10*time.Minute); got != tc.want {
+			t.Errorf("%+v got %v", tc, got)
+		}
+		if tc.want == nil && b.CheckIn(User{ID: 1}, start.Add(tc.at), 10*time.Minute) != ErrConflict {
+			t.Error("accepted repeated check-in")
+		}
+	}
+}
+
+func TestInvalidWindows(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	for _, w := range []Window{{now, now}, {now, now.Add(-time.Second)}, {now, now.Add(25 * time.Hour)}, {now, now.Add(1)}} {
+		if w.Valid() {
+			t.Errorf("accepted %+v", w)
+		}
+	}
+}

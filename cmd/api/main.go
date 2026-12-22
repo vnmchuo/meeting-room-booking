@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/vnmchuo/meeting-room-booking/internal/app"
 	"github.com/vnmchuo/meeting-room-booking/internal/httpapi"
 	"github.com/vnmchuo/meeting-room-booking/internal/postgres"
@@ -24,6 +25,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, os.Interrupt)
 	defer stop()

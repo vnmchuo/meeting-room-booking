@@ -3,8 +3,10 @@ package postgres
 import (
 	"context"
 	"errors"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/vnmchuo/meeting-room-booking/internal/domain"
 )
 
