@@ -7,9 +7,30 @@ info:
     Windows are half-open and at most 24 hours. Errors use a single error string.
 servers:
   - url: http://localhost:8080
+  - url: /api
+    description: Same-origin Roomline frontend proxy or bundled demo
 security:
   - bearer: []
 paths:
+  /healthz:
+    get:
+      summary: Check database readiness
+      security: []
+      responses:
+        '200':
+          description: PostgreSQL responded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: string, enum: [ok]}
+        '503':
+          description: PostgreSQL unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
   /admin/reports/rooms:
     get:
       summary: Estimated utilization and no-shows over the last 30 days (admin)
@@ -67,6 +88,14 @@ paths:
                     type: object
                     properties:
                       token: {type: string}
+        '429':
+          description: Bundled demo login limit reached across both login paths
+          headers:
+            Retry-After:
+              schema: {type: integer, example: 30}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         default: {$ref: '#/components/responses/Error'}
   /me:
     get:
@@ -241,6 +270,11 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Room'}
   schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
     Room:
       type: object
       required: [name, capacity]
@@ -315,11 +349,7 @@ components:
       description: Invalid input (400), authentication (401), forbidden (403), missing (404), method (405), conflict (409) unexpected failure (500) or timeout (504)
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: {type: string}
+          schema: {$ref: '#/components/schemas/Error'}
     Room:
       description: Saved room
       content:

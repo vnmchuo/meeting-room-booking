@@ -4,7 +4,7 @@
 
 The modular monolith has one binary and one PostgreSQL database. `cmd/api` wires configuration, pool, migrations, seed, HTTP server and worker. `internal/httpapi` handles Chi routes, authentication, role checks, JSON and error mapping. `internal/app` coordinates login, booking transitions and worker scheduling. Pure validation, recurrence expansion and lifecycle rules live in `internal/domain`. `internal/postgres` owns queries, transaction boundaries and embedded migrations. Straightforward reads and room commands use the concrete store directly. This keeps wiring small but ties the application to pgx and makes real-database tests important.
 
-The only public operation is login. Bcrypt verifies passwords. HS256 tokens include issuer, subject, role and expiry. The server derives ownership from the signed identity. Users can access their own bookings and inbox. Admins can view all bookings and change any owner's reservation, subject to the same lifecycle checks. Admins create bookings under their own identity. Notifications always go to the owner. Role changes take effect at token expiry, within an hour.
+Login and database readiness are public. Bcrypt verifies passwords. HS256 tokens include issuer, subject, role and expiry. The server derives ownership from the signed identity. Users can access their own bookings and inbox. Admins can view all bookings and change any owner's reservation, subject to the same lifecycle checks. Admins create bookings under their own identity. Notifications always go to the owner. Role changes take effect at token expiry, within an hour.
 
 ## Data and concurrency
 
@@ -33,6 +33,12 @@ The frontend is a separate build in the same repository. Vite in development and
 Date and time inputs use the browser's local zone. The client sends RFC 3339 UTC instants, rejects nonexistent daylight saving times and uses the earlier offset for a repeated local hour on new input. Unchanged edits preserve the original instants. The form uses minute precision and distinct start and end times, with an earlier end interpreted as overnight. The API supports exact 24-hour windows as well. Recurrences follow the server's fixed elapsed intervals. Check-in is offered on live confirmed meetings because the grace period is not exposed by the API. The server makes the final decision.
 
 For assessment-sized data the client fetches pages of 100 for room, booking and notification lists. This allows correct upcoming ordering even when future series fill the first page. It polls these lists every 30 seconds while visible, refreshes on return and after changes, and tracks inbox visits only in the current session. Room availability is a snapshot refreshed on search, manual refresh or a successful change. Retired rooms missing from the active catalog appear by ID in history. Reports page separately. For larger deployments, add server-side time filters, incremental inbox queries and stable cursors to reduce transfer and avoid offset shifts during concurrent changes.
+
+## Single-service demo
+
+The [Render deployment](RENDER.md) uses a separate Dockerfile. Only the compiled Go binary, CA certificates and Vite output enter the non-root runtime image. The `-web` flag adds a second mount of the same API under `/api`, stripping the prefix before Chi sees the path. Both mounts share the same service, pool and login throttle. The SPA fallback applies only to unmatched, extensionless browser paths and the index page. The database ping for `/healthz` has a two-second deadline. It checks connectivity after startup migrations, without measuring worker progress.
+
+For this short-lived demo the service uses a single database role for migration and runtime. Free service sleep interrupts the worker. Restart runs the existing catch-up pass. Continuous scheduling and stronger database privilege separation require different operating arrangements.
 
 ## Operating assumptions and next steps
 

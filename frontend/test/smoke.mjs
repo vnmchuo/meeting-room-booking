@@ -1,4 +1,4 @@
-// Invoked by scripts/frontend-smoke.sh against its isolated Nginx + API + DB.
+// Invoked by the Compose and Render smoke scripts against isolated services.
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { client } from '../src/api.ts'
@@ -14,7 +14,16 @@ for (let attempt = 0; attempt < 60; attempt++) {
   if (attempt === 59) throw new Error('API did not become ready')
   await delay(1000)
 }
-assert.match(await (await fetch('/')).text(), /Roomline/)
+const html = await (await fetch('/')).text()
+assert.match(html, /Roomline/)
+assert.equal(await (await fetch('/dashboard/today')).text(), html)
+for (const extension of ['js', 'css']) {
+  const asset = html.match(new RegExp(`"(/assets/[^"]+\\.${extension})"`))
+  assert.ok(asset)
+  const response = await fetch(asset[1])
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-type'), extension === 'js' ? /javascript/ : /text\/css/)
+}
 
 async function login(email, password, admin) {
   const { token } = await client().request('/login', 'POST', { email, password })
@@ -22,6 +31,7 @@ async function login(email, password, admin) {
   assert.equal((await api.request('/me')).admin, admin)
   return api
 }
+await assert.rejects(login('admin@example.com', process.env.SEED_PASSWORD, true), /Incorrect/)
 const member = await login('alex@example.com', process.env.SEED_PASSWORD, false)
 const admin = await login('admin@example.com', process.env.SEED_ADMIN_PASSWORD, true)
 await assert.rejects(member.request('/admin/reports/rooms'), /permission/)

@@ -22,6 +22,10 @@ type API struct{ Service app.Service }
 type endpoint func(http.ResponseWriter, *http.Request, domain.User) error
 
 func (a API) Router() http.Handler {
+	return a.router(a.login)
+}
+
+func (a API) router(login http.HandlerFunc) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,10 +36,21 @@ func (a API) Router() http.Handler {
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, r, domain.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { write(w, 405, "error", "method not allowed") })
-	r.Post("/login", a.login)
+	r.Get("/healthz", a.health)
+	r.Post("/login", login)
 	r.Get("/me", a.auth(false, func(w http.ResponseWriter, r *http.Request, u domain.User) error { return ok(w, u) }))
 	a.routes(r)
 	return r
+}
+
+func (a API) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := a.Service.Store.DB.Ping(ctx); err != nil {
+		write(w, http.StatusServiceUnavailable, "error", "unavailable")
+		return
+	}
+	write(w, http.StatusOK, "data", "ok")
 }
 
 func (a API) auth(admin bool, next endpoint) http.HandlerFunc {

@@ -77,3 +77,9 @@ test('disconnected writes advise checking history before retry', async t => {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline') })
   await assert.rejects(client().request('/bookings/1', 'DELETE'), /Check bookings before retrying/)
 })
+
+test('login throttling gives a retry delay without retrying credentials', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429 }))
+  await assert.rejects(client().request('/login', 'POST', {}), /30 seconds/)
+  assert.equal(fetch.mock.callCount(), 1)
+})

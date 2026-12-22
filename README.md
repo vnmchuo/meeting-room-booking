@@ -2,6 +2,12 @@
 
 A Go REST service for finding rooms, reserving a single slot or a series, and reclaiming unattended bookings. One process serves HTTP and runs the reminder and release worker. PostgreSQL is the source of truth.
 
+## Deploy the Roomline demo
+
+Follow the [Render dashboard and verification guide](docs/RENDER.md) for one Docker Web Service and one managed PostgreSQL database. [Dockerfile.render](Dockerfile.render) bundles React with the Go API, listens on `0.0.0.0:$PORT` (default 8080), and serves the browser's same-origin `/api/` requests as well as the original REST paths. Use `/healthz` for readiness. Run `./scripts/render-smoke.sh` to test the deployment image locally against disposable PostgreSQL.
+
+Use fresh demo credentials, keep admin access private and disable seeding after bootstrap. Free instances sleep, which pauses the worker, and the free database expires after 30 days. The local workflows below continue to use their original Dockerfiles.
+
 ## Start with Docker
 
 From the repository root, with Docker Compose v2 or later, a POSIX shell and OpenSSL, run
@@ -106,10 +112,11 @@ Use the returned booking ID for `POST /bookings/{id}/check-in` once the meeting 
 
 ## API reference
 
-See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas. Send JSON bodies with `Content-Type: application/json`. Only login is public. Send the one-hour JWT as `Authorization: Bearer <token>`. Successful responses use `{"data":...}`, errors use `{"error":"..."}`. Expect 400 for bad input, 401 for authentication failures, 403 for insufficient permission, 404 for missing resources, 409 for overlap, duplicate name or lifecycle conflict, 500 for internal failures and 504 for request or database timeouts. After a timeout or disconnect, check booking history before retrying. A commit may have succeeded even if the response was lost.
+See the [OpenAPI 3 contract](docs/openapi.yaml) for request and response schemas. Send JSON bodies with `Content-Type: application/json`. Login and health are public. Send the one-hour JWT as `Authorization: Bearer <token>` for other endpoints. Successful responses use `{"data":...}`, errors use `{"error":"..."}`. Expect 400 for bad input, 401 for authentication failures, 403 for insufficient permission, 404 for missing resources, 409 for overlap, duplicate name or lifecycle conflict, 429 for throttled demo logins, 500 for internal failures and 504 for request or database timeouts. After a timeout or disconnect, check booking history before retrying. A commit may have succeeded even if the response was lost.
 
 | Method and path | Purpose |
 |---|---|
+| GET /healthz | Check database connectivity (200 ready, 503 unavailable) |
 | POST /login | Exchange email and password for a token |
 | GET /me | Inspect the authenticated identity |
 | GET /rooms | List active rooms, optionally by minimum capacity |
@@ -173,3 +180,5 @@ The frontend uses React and React DOM for rendering, TypeScript and the React ty
 OpenAI Codex was used throughout to interpret the requirements, design the service, write Go and SQL, create Docker configuration and tests, run local checks, and draft the documentation and API specification. Codex also reviewed the implementation, reproduced concurrency and validation defects on disposable PostgreSQL instances, and implemented fixes and regression tests. The concurrency, lifecycle and permission rules are explained in the design notes so they can be reviewed and changed independently.
 
 Codex also read the assessment and API contract, implemented the optional dashboard, wrote its tests, reverse proxy and Compose configuration, and drafted the frontend documentation. The implementation uses the existing Go endpoints and leaves the server responsible for authorization, conflict detection and booking transitions.
+
+For the Render demo, Codex prepared the combined Docker image, same-origin routing, health check, login throttling, deployment guide and tests. Verification used local Docker and disposable PostgreSQL databases.

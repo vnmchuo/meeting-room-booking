@@ -43,6 +43,7 @@ export function client(token = '', expired?: () => void) {
       if (token) expired?.()
       throw new Error(token ? 'Session expired. Please sign in again.' : 'Incorrect email or password.')
     }
+    if (response.status === 429) throw new Error('Too many sign-in attempts. Try again in 30 seconds.')
     if (response.status === 403) throw new Error('You do not have permission to do that.')
     if (response.status === 404) throw new Error('This item is no longer available. Refresh and try again.')
     if (response.status === 409) throw new Error(conflict || 'The reservation has changed. Refresh and try again.')
