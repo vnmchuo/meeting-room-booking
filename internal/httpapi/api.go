@@ -24,6 +24,7 @@ func (a API) Router() http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { write(w, 405, "error", "method not allowed") })
 	r.Post("/login", a.login)
 	r.Get("/me", a.auth(false, func(w http.ResponseWriter, r *http.Request, u domain.User) error { return ok(w, u) }))
+	a.routes(r)
 	return r
 }
 

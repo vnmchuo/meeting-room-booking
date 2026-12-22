@@ -1,0 +1,68 @@
+package postgres
+
+import (
+	"context"
+	"github.com/jackc/pgx/v5"
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
+)
+
+const columns = "id,user_id,room_id,title,starts_at,ends_at,status,series_id,revision"
+
+func scanBooking(row pgx.Row) (domain.Booking, error) {
+	var b domain.Booking
+	err := row.Scan(&b.ID, &b.UserID, &b.RoomID, &b.Title, &b.Start, &b.End, &b.Status, &b.SeriesID, &b.Revision)
+	return b, translate(err)
+}
+
+func lockRoom(ctx context.Context, tx pgx.Tx, id int64) error {
+	var active bool
+	return translate(tx.QueryRow(ctx, "SELECT active FROM rooms WHERE id=$1 AND active FOR SHARE", id).Scan(&active))
+}
+
+func (s Store) Create(ctx context.Context, owner int64, d domain.Details) ([]domain.Booking, error) {
+	var result []domain.Booking
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if err := lockRoom(ctx, tx, d.RoomID); err != nil {
+			return err
+		}
+		b, err := scanBooking(tx.QueryRow(ctx, `INSERT INTO bookings(user_id,room_id,title,starts_at,ends_at)
+ VALUES($1,$2,$3,$4,$5) RETURNING `+columns, owner, d.RoomID, d.Title, d.Start, d.End))
+		if err != nil {
+			return err
+		}
+		result = append(result, b)
+		return nil
+	})
+	return result, translate(err)
+}
+
+// Change validates the transition against the latest locked version.
+func (s Store) Change(ctx context.Context, id int64, apply func(*domain.Booking) error) (domain.Booking, error) {
+	var result domain.Booking
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		b, err := scanBooking(tx.QueryRow(ctx, "SELECT "+columns+" FROM bookings WHERE id=$1 FOR UPDATE", id))
+		if err != nil {
+			return err
+		}
+		if err := apply(&b); err != nil {
+			return err
+		}
+		if b.Status == "confirmed" {
+			if err := lockRoom(ctx, tx, b.RoomID); err != nil {
+				return err
+			}
+		}
+		result, err = scanBooking(tx.QueryRow(ctx, `UPDATE bookings SET room_id=$2,title=$3,starts_at=$4,ends_at=$5,status=$6,
+ revision=revision+1 WHERE id=$1 RETURNING `+columns, id, b.RoomID, b.Title, b.Start, b.End, b.Status))
+		return err
+	})
+	return result, translate(err)
+}
+
+func (s Store) History(ctx context.Context, u domain.User, p domain.Page) ([]domain.Booking, error) {
+	rows, err := s.DB.Query(ctx, "SELECT "+columns+" FROM bookings WHERE user_id=$1 OR $2 ORDER BY starts_at DESC,id DESC LIMIT $3 OFFSET $4", u.ID, u.Admin, p.Limit, p.Offset)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Booking, error) { return scanBooking(row) })
+}

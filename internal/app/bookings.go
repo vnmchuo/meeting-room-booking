@@ -1,0 +1,31 @@
+package app
+
+import (
+	"context"
+	"github.com/vnmchuo/meeting-room-booking/internal/domain"
+	"time"
+)
+
+func (s Service) Create(ctx context.Context, u domain.User, d domain.Details) ([]domain.Booking, error) {
+	if err := d.Validate(time.Now()); err != nil {
+		return nil, err
+	}
+	return s.Store.Create(ctx, u.ID, d)
+}
+func (s Service) Edit(ctx context.Context, u domain.User, id int64, d *domain.Details) (domain.Booking, error) {
+	return s.Store.Change(ctx, id, func(b *domain.Booking) error {
+		now := time.Now()
+		if err := b.CanEdit(u, now); err != nil {
+			return err
+		}
+		if d == nil {
+			b.Status = "cancelled"
+			return nil
+		}
+		if err := d.Validate(now); err != nil {
+			return err
+		}
+		b.Details = *d
+		return nil
+	})
+}
